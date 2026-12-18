@@ -19,19 +19,27 @@ Adds story illustration, next-action previews, image editing, gallery management
 
 > At blue hour, Mara reaches the end of a windswept pier. A tiny brass swallow folds its wings on her glove. Across the water, the last lighthouse goes dark.
 
-| Next action · Mara raises the lantern. The swallow flies. | Edit · Turn dusk into a snowy aurora night. |
-| :---: | :---: |
-| ![A lighthouse keeper in yellow lifts a lantern above a brass swallow against a teal sea](docs/demo/demo.webp) | ![The keeper and swallow in the same composition under falling snow and a green aurora](docs/demo/edited.webp) |
+<p align="center">
+  <img src="docs/demo/demo.webp" alt="A lighthouse keeper in yellow lifts a lantern above a brass swallow against a teal sea" width="48%">&nbsp;&nbsp;<img src="docs/demo/edited.webp" alt="The keeper and swallow in the same composition under falling snow and a green aurora" width="48%">
+</p>
+<p align="center">
+  <sub>Left: Next action (Mara raises the lantern, the swallow flies) · Right: Edit (snowy aurora night)</sub><br>
+  <sub>Generated with Seedream 5.0 Flash on APIMart; the edit uses the left image as its base.</sub>
+</p>
 
-<sub>Generated with Seedream 5.0 Flash on APIMart; the edit uses the left image as its base.</sub>
+<p align="center">
+  <img src="docs/demo/en-next.webp" alt="Choosing a story branch and describing the lighting" width="320">&nbsp;&nbsp;&nbsp;<img src="docs/demo/en-preview.webp" alt="Reviewing an editable AI draft before generating" width="320">
+</p>
+<p align="center">
+  <sub>Left: Choose one action · Right: Review the complete prompt</sub>
+</p>
 
-| Choose one action | Review the complete prompt |
-| :---: | :---: |
-| <img src="docs/demo/en-next.webp" alt="Choosing a story branch and describing the lighting" width="310"> | <img src="docs/demo/en-preview.webp" alt="Reviewing an editable AI draft before generating" width="310"> |
-| **Edit the selected image** | **Ask about lighting and color** |
-| <img src="docs/demo/en-edit.webp" alt="Editing the selected image with one instruction" width="310"> | <img src="docs/demo/en-vision.webp" alt="Asking a vision model about the illustration and reviewing its description" width="310"> |
-
-<sub>Mobile viewport demo using DeepSeek Flash for drafting and vision.</sub>
+<p align="center">
+  <img src="docs/demo/en-edit.webp" alt="Editing the selected image with one instruction" width="320">&nbsp;&nbsp;&nbsp;<img src="docs/demo/en-vision.webp" alt="Asking a vision model about the illustration and reviewing its description" width="320">
+</p>
+<p align="center">
+  <sub>Left: Edit the selected image · Right: Ask about lighting and color (mobile demo with DeepSeek Flash)</sub>
+</p>
 
 ## Features
 

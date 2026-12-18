@@ -19,19 +19,27 @@
 
 > 暮色降临，守塔人玛拉走到码头尽头。一只黄铜燕子在她的手套上收拢翅膀。海的那一头，最后一座灯塔熄灭了。
 
-| 剧情推进 · 玛拉举起风灯，黄铜燕子飞起 | 修改画面 · 换成飘雪的极光夜空 |
-| :---: | :---: |
-| ![深青色海浪前，黄雨衣守塔人举起风灯，黄铜燕子从手心飞起](docs/demo/demo.webp) | ![守塔人、风灯和燕子仍在原处，天空出现极光和雪花](docs/demo/edited.webp) |
+<p align="center">
+  <img src="docs/demo/demo.webp" alt="深青色海浪前，黄雨衣守塔人举起风灯，黄铜燕子从手心飞起" width="48%">&nbsp;&nbsp;<img src="docs/demo/edited.webp" alt="守塔人、风灯和燕子仍在原处，天空出现极光和雪花" width="48%">
+</p>
+<p align="center">
+  <sub>左：剧情推进（玛拉举起风灯，黄铜燕子飞起） · 右：修改画面（换成飘雪的极光夜空）</sub><br>
+  <sub>由 APIMart Seedream 5.0 Flash 生成；右图以左图为底图修改背景。</sub>
+</p>
 
-<sub>由 APIMart Seedream 5.0 Flash 生成；右图以左图为底图修改背景。</sub>
+<p align="center">
+  <img src="docs/demo/zh-next.webp" alt="从当前楼层选择行动，填写画面要求" width="320">&nbsp;&nbsp;&nbsp;<img src="docs/demo/zh-preview.webp" alt="AI 构思后编辑最终提示词" width="320">
+</p>
+<p align="center">
+  <sub>左：选一条行动 · 右：核对提示词</sub>
+</p>
 
-| 选一条行动 | 核对提示词 |
-| :---: | :---: |
-| <img src="docs/demo/zh-next.webp" alt="从当前楼层选择行动，填写画面要求" width="310"> | <img src="docs/demo/zh-preview.webp" alt="AI 构思后编辑最终提示词" width="310"> |
-| **点选原图修改** | **识图：分析光线和配色** |
-| <img src="docs/demo/zh-edit.webp" alt="以当前图片为底图，只输入要改的内容" width="310"> | <img src="docs/demo/zh-vision.webp" alt="用独立的识图模型提问和编辑结果" width="310"> |
-
-<sub>移动端窗口演示，构思与识图示例使用 DeepSeek Flash。</sub>
+<p align="center">
+  <img src="docs/demo/zh-edit.webp" alt="以当前图片为底图，只输入要改的内容" width="320">&nbsp;&nbsp;&nbsp;<img src="docs/demo/zh-vision.webp" alt="用独立的识图模型提问和编辑结果" width="320">
+</p>
+<p align="center">
+  <sub>左：点选原图修改 · 右：识图分析光线和配色（移动端演示，使用 DeepSeek Flash）</sub>
+</p>
 
 ## 功能
 
