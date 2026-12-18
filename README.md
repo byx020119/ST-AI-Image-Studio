@@ -2,7 +2,7 @@
 
 # AI Image Studio
 
-**Story illustration and vision extension for SillyTavern**
+**Story illustration, image editing, and vision extension for SillyTavern**
 
 English · [简体中文](README.zh-CN.md)
 
@@ -10,7 +10,7 @@ English · [简体中文](README.zh-CN.md)
 
 </div>
 
-Adds story illustration, next-action previews, image editing, gallery management, and standalone vision to SillyTavern. Pulls context from the current message, character cards, lorebooks, and MVU state, binds reference images per character, and lets you edit the full prompt before submitting.
+Built for next-generation semantic image generation and editing models instead of legacy tag-stitching or complex local node workflows. AI Image Studio automatically reads the current scene, character cards, lorebooks, and MVU state—at its simplest, just click **AI draft** and **Confirm** to get a high-consistency illustration faithful to both the story and character design. You still keep full creative freedom: add a few words to steer the idea, edit the complete prompt before generating, or switch to **Custom** mode, alongside next-action previews, natural-language image editing, and standalone vision.
 
 > [!NOTE]
 > The interface and prompt language follow SillyTavern's locale (Simplified Chinese for Chinese locales, English for all others) after a reload. Native generation, captioning, and commands remain unaffected.
@@ -23,32 +23,31 @@ Adds story illustration, next-action previews, image editing, gallery management
   <img src="docs/demo/demo.webp" alt="A lighthouse keeper in yellow lifts a lantern above a brass swallow against a teal sea" height="440">&nbsp;&nbsp;&nbsp;<img src="docs/demo/edited.webp" alt="The keeper and swallow in the same composition under falling snow and a green aurora" height="440">
 </p>
 <p align="center">
-  <sub>Left: Next action (Mara raises the lantern, the swallow flies) · Right: Edit (snowy aurora night)</sub><br>
-  <sub>Generated with Seedream 5.0 Flash on APIMart; the edit uses the left image as its base.</sub>
+  <sub>Left: Next-action preview (without sending a reply) · Right: Direct edit from the left image</sub><br>
+  <sub>Generated with Seedream 5.0 Flash on APIMart; the edit keeps Mara, the lantern, the swallow, and the composition while swapping dusk for a snowy aurora night.</sub>
 </p>
 
 <p align="center">
   <img src="docs/demo/en-next.webp" alt="Choosing a story branch and describing the lighting" height="500">&nbsp;&nbsp;&nbsp;<img src="docs/demo/en-preview.webp" alt="Reviewing an editable AI draft before generating" height="500">
 </p>
 <p align="center">
-  <sub>Left: Choose one action · Right: Review the complete prompt</sub>
+  <sub>Left: Preview a next action · Right: Review and edit the complete prompt</sub>
 </p>
 
 <p align="center">
   <img src="docs/demo/en-edit.webp" alt="Editing the selected image with one instruction" height="500">&nbsp;&nbsp;&nbsp;<img src="docs/demo/en-vision.webp" alt="Asking a vision model about the illustration and reviewing its description" height="500">
 </p>
 <p align="center">
-  <sub>Left: Edit the selected image · Right: Ask about lighting and color (mobile demo with DeepSeek Flash)</sub>
+  <sub>Left: Natural-language image editing · Right: Standalone vision for lighting and color (mobile demo with DeepSeek Flash)</sub>
 </p>
 
 ## Features
 
-- **Four generation modes**: **Scene**, **Next action** (preview only, without sending a reply), **Portrait**, and **Custom**. AI drafting uses your active chat completion model without changing the chat connection.
-- **Per-character references**: Select cast members and bind references per person (character cover, saved character reference, gallery image, or local upload). Character descriptions, lorebooks, and MVU state are pulled in automatically and remain editable in the preview.
-- **Lock build**: Inspect and temporarily adjust extracted body descriptions while keeping the card's original wording. Automatically skipped on face close-ups.
-- **Edit and redraw**: Pick any existing image to edit or redraw. **Edit** refines only the new instruction, while **Redraw** reopens the original prompt; both use the selected image as the base and save a new copy.
-- **Standalone vision**: Pick a gallery or local image, edit the question, and send only the image and question without chat history.
-- **Gallery management**: **My gallery** opens on the current character and switches to other folders or all images. Supports swipe left/right, `‹` / `›`, and arrow keys across pages, with quick actions to set as reference, save as character reference, run vision, or delete. Deleting from chat removes the gallery original by default after checking visible saved chats to skip shared images.
+- **Automatic scene understanding, two-click ease, full freedom**: Automatically reads the current message, strips thinking blocks, status panels, and trailing action choices, and anchors to the latest visible moment. Click **AI draft → Confirm** for effortless story-accurate illustrations, add a few words to flesh out an idea, edit the full prompt directly, or switch to **Custom** mode to draw anything from scratch.
+- **High-consistency cast and framing**: Pulls character descriptions, lorebooks, and MVU state automatically, with cast selection, per-person reference binding (character cover, saved character reference, gallery, or local upload), and first-person viewpoint support. Single-character shots preserve off-screen interaction cues rather than falling back to stiff poses. Enable **Lock build** to keep the card's original body wording and adjust it temporarily in the preview (skipped automatically on face close-ups).
+- **Next-action previews and prompt checks**: Switch to **Next action** to preview where a story branch goes without sending a reply or cluttering the chat, or use **Portrait** for character sheets. AI drafting runs on your active chat completion model without changing your chat connection, lets you inspect the drafting plan before submitting, and flags framing mismatches or uncast mentioned characters.
+- **Frontier cloud models and natural-language edits**: Skips legacy tag workflows in favor of modern semantic models including Seedream, GPT Image, Nano Banana, Kling, and Grok. Select any existing image to **Edit** with plain-language instructions (refining only the requested change) or **Redraw** from the original prompt; both save a new copy without overwriting.
+- **Standalone vision and safe gallery**: Includes a standalone **Vision** panel that sends only your chosen image and editable question—no chat history attached. **My gallery** reads directly from your SillyTavern account storage with character filtering and cross-page swipe/key navigation; deleting from chat removes the gallery original by default after checking visible saved chats to skip shared images.
 
 ## Install
 
