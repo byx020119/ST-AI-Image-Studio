@@ -2,15 +2,20 @@
 
 # AI Image Studio
 
-**Story illustration, image editing, and vision extension for SillyTavern**
+**Story illustration, image editing, and vision extension for SillyTavern—built for frontier image models**
 
 English · [简体中文](README.zh-CN.md)
 
-[Example](#example) · [Features](#features) · [Install](#install) · [Quick Start](#quick-start) · [Providers](#providers)
+[Highlights](#highlights) · [Example](#example) · [Install](#install) · [Quick Start](#quick-start) · [Providers](#providers)
 
 </div>
 
-Built for next-generation semantic image generation and editing models instead of legacy tag-stitching or complex local node workflows. AI Image Studio automatically reads the current scene, character cards, lorebooks, and MVU state—at its simplest, just click **AI draft** and **Confirm** to get a high-consistency illustration faithful to both the story and character design. You still keep full creative freedom: add a few words to steer the idea, edit the complete prompt before generating, or switch to **Custom** mode, alongside next-action previews, natural-language image editing, and standalone vision.
+## Highlights
+
+- **Beyond legacy image workflows**: No tag-stitching, weight syntax, or complex local node graphs—built natively for next-generation semantic models including **Seedream, GPT Image, Nano Banana, Kling, and Grok**.
+- **Two-click simplicity, full creative freedom**: Automatically reads the current scene, character cards, lorebooks, and MVU state. Click **AI draft → Confirm** for instant story- and character-faithful illustrations, or add a few words to guide the idea, edit the complete prompt, or draw freely in **Custom** mode.
+- **High-consistency story illustration**: Strips thinking blocks, status panels, and trailing action choices to anchor on the latest visible moment. Combines **per-person reference binding**, **first-person framing**, and **Lock build**, preserving off-screen interaction cues rather than falling back to stiff poses.
+- **Next-action previews · Natural-language edits · Standalone vision**: Pick an action to **preview what happens next without sending a reply**, select any existing image to **edit or redraw in plain language**, and manage results with **standalone vision** and a **cross-chat safe-delete gallery**.
 
 > [!NOTE]
 > The interface and prompt language follow SillyTavern's locale (Simplified Chinese for Chinese locales, English for all others) after a reload. Native generation, captioning, and commands remain unaffected.
@@ -41,13 +46,13 @@ Built for next-generation semantic image generation and editing models instead o
   <sub>Left: Natural-language image editing · Right: Standalone vision for lighting and color (mobile demo with DeepSeek Flash)</sub>
 </p>
 
-## Features
+## Feature Details
 
-- **Automatic scene understanding, two-click ease, full freedom**: Automatically reads the current message, strips thinking blocks, status panels, and trailing action choices, and anchors to the latest visible moment. Click **AI draft → Confirm** for effortless story-accurate illustrations, add a few words to flesh out an idea, edit the full prompt directly, or switch to **Custom** mode to draw anything from scratch.
-- **High-consistency cast and framing**: Pulls character descriptions, lorebooks, and MVU state automatically, with cast selection, per-person reference binding (character cover, saved character reference, gallery, or local upload), and first-person viewpoint support. Single-character shots preserve off-screen interaction cues rather than falling back to stiff poses. Enable **Lock build** to keep the card's original body wording and adjust it temporarily in the preview (skipped automatically on face close-ups).
-- **Next-action previews and prompt checks**: Switch to **Next action** to preview where a story branch goes without sending a reply or cluttering the chat, or use **Portrait** for character sheets. AI drafting runs on your active chat completion model without changing your chat connection, lets you inspect the drafting plan before submitting, and flags framing mismatches or uncast mentioned characters.
-- **Frontier cloud models and natural-language edits**: Skips legacy tag workflows in favor of modern semantic models including Seedream, GPT Image, Nano Banana, Kling, and Grok. Select any existing image to **Edit** with plain-language instructions (refining only the requested change) or **Redraw** from the original prompt; both save a new copy without overwriting.
-- **Standalone vision and safe gallery**: Includes a standalone **Vision** panel that sends only your chosen image and editable question—no chat history attached. **My gallery** reads directly from your SillyTavern account storage with character filtering and cross-page swipe/key navigation; deleting from chat removes the gallery original by default after checking visible saved chats to skip shared images.
+- **Four generation modes**: **Scene**, **Next action** (preview only, without sending a reply), **Portrait**, and **Custom**. AI drafting uses your active chat completion model without changing your chat connection, lets you inspect the drafting plan before submitting, and flags framing mismatches or uncast mentioned characters.
+- **References and Lock build**: Select cast members and bind references per person (character cover, saved character reference, gallery, or local upload). **Lock build** keeps the card's original body wording and allows per-image adjustments in the preview (skipped automatically on face close-ups).
+- **Edit and redraw**: Select any existing image to keep iterating. **Edit** refines only the new instruction while **Redraw** reopens the original prompt; both use the selected image as the base and save a new copy without overwriting.
+- **Standalone vision**: Pick a gallery or local image, edit the question, and send only the image and question—no chat history attached.
+- **Gallery and safe deletion**: **My gallery** opens on the current character and switches to other folders or all images, with swipe left/right, `‹` / `›`, and arrow-key navigation across pages. Deleting from chat removes the gallery original by default after checking visible saved chats to skip shared images.
 
 ## Install
 
