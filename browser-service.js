@@ -1,0 +1,292 @@
+import { tr } from './i18n.js';
+import { SECRET_KEYS, secret_state } from '/scripts/secrets.js';
+import { getBase64Async } from '/scripts/utils.js';
+import { getCurrentUserHandle } from '/scripts/user.js';
+import { asBlob, references, host } from './browser-media.js';
+import { marketOptions, maxReferences, requiresPublicRefs } from './provider-options.js';
+export { marketOptions };
+import { credentialFile } from './credentials.js';
+
+const endpoints = {
+    apimart: 'https://api.apimart.ai/v1',
+    openai: 'https://api.openai.com/v1',
+    deepseek: 'https://api.deepseek.com',
+    openrouter: 'https://openrouter.ai/api/v1',
+};
+const nativeVision = { deepseek: SECRET_KEYS.DEEPSEEK, openai: SECRET_KEYS.OPENAI, openrouter: SECRET_KEYS.OPENROUTER };
+const credentials = credentialFile();
+export const loadCredentials = credentials.load;
+export const credentialStatus = credentials.status;
+export function changeCredential(kind, route, value) {
+    return credentials.write(destination(kind, route).slot, value);
+}
+function destination(kind, route) {
+    const { provider, baseUrl } = route;
+    let base;
+    if (provider === 'custom') {
+        if (
+            typeof baseUrl !== 'string' ||
+            !/^https:\/\/[a-z\d.-]+(?:\/[\w.~-]+)*\/?$/i.test(baseUrl) ||
+            baseUrl.split('/').some((s) => s === '.' || s === '..')
+        )
+            throw Error(tr('请先填写正确的 HTTPS 接口根地址。'));
+        const u = new URL(baseUrl);
+        if (!u.hostname.includes('.') || /^[\d.]+$/.test(u.hostname) || /\.(?:local|localhost)?$/.test(u.hostname))
+            throw Error(tr('请先填写可信 HTTPS 域名。'));
+        base = u.origin + (u.pathname === '/' ? '/v1' : u.pathname.replace(/\/$/, ''));
+    } else {
+        if (!Object.hasOwn(endpoints, provider) || baseUrl !== undefined) throw Error(tr('请选择有效服务商。'));
+        base = endpoints[provider];
+    }
+    const slot = JSON.stringify([getCurrentUserHandle(), provider, provider === 'custom' ? kind : '', base]);
+    const key = credentials.lookup(slot);
+    const native = kind === 'vision' && !key && Object.hasOwn(nativeVision, provider) && !!secret_state[nativeVision[provider]];
+    return { base, slot, key, native };
+}
+export function connectionState(routes) {
+    const states = {};
+    for (const kind of ['image', 'vision']) {
+        try {
+            const { key, native } = destination(kind, routes[kind]);
+            states[kind] = { configured: !!key || native, saved: !!key, native };
+        } catch {
+            states[kind] = { invalid: true };
+        }
+    }
+    return { states, image: states.image.configured, vision: states.vision.configured };
+}
+export function hasImageKey(route) {
+    return !!destination('image', route).key;
+}
+function deadline(signal, ms) {
+    const c = new AbortController(),
+        stop = () => c.abort();
+    if (signal?.aborted) stop();
+    else signal?.addEventListener('abort', stop, { once: true });
+    const timer = setTimeout(stop, ms);
+    return {
+        signal: c.signal,
+        clear() {
+            clearTimeout(timer);
+            signal?.removeEventListener('abort', stop);
+        },
+    };
+}
+// Never reuse getRequestHeaders() for external calls. Never replay a failed POST.
+async function request(conn, path, content, signal) {
+    const headers = { Authorization: 'Bearer ' + conn.key };
+    let body = content;
+    if (content && !(content instanceof FormData)) {
+        headers['Content-Type'] = 'application/json';
+        body = JSON.stringify(content);
+    }
+    const r = await fetch(conn.base + path, {
+        method: body ? 'POST' : 'GET',
+        body,
+        headers,
+        credentials: 'omit',
+        referrerPolicy: 'no-referrer',
+        redirect: 'error',
+        cache: 'no-store',
+        signal,
+    });
+    if (!r.ok) {
+        const e = Error('HTTP ' + r.status);
+        e.code = r.status;
+        throw e;
+    }
+    return r.json();
+}
+function failure(e) {
+    return (
+        { 400: tr('请求参数被拒绝'), 401: tr('密钥无效'), 402: tr('余额不足'), 403: tr('没有访问权限'), 429: tr('超过频率或额度限制') }[e.code] ||
+        (e.name === 'AbortError' ? tr('超时或中断') : e.code ? 'HTTP ' + e.code : tr('网络、跨域限制或响应格式异常'))
+    );
+}
+export async function recognize(route, image, prompt, signal) {
+    if (!credentials.status().loaded || credentials.status().busy) throw Error(tr('密钥尚未读取完成，请检查模型设置后重试。'));
+    const conn = destination('vision', route);
+    if (!conn.key && !conn.native) throw Error(tr('请先在模型设置中配置识图密钥。'));
+    if (conn.key) await credentials.verify(conn.slot, conn.key);
+    const messages = [
+        {
+            role: 'user',
+            content: [
+                { type: 'image_url', image_url: { url: image } },
+                { type: 'text', text: prompt },
+            ],
+        },
+    ];
+    const { model, provider } = route;
+    const timer = deadline(signal, 60000);
+    try {
+        let result;
+        if (conn.native) {
+            const res = await host(
+                '/api/backends/chat-completions/generate',
+                { chat_completion_source: provider, model, messages, stream: false, include_reasoning: false, max_tokens: 1024 },
+                timer.signal,
+            );
+            result = await res.json();
+        } else {
+            result = await request(
+                conn,
+                '/chat/completions',
+                {
+                    model,
+                    messages,
+                    stream: false,
+                    ...(provider === 'openai' ? { max_completion_tokens: 1024 } : { max_tokens: 1024 }),
+                    ...(provider === 'deepseek' ? { thinking: { type: 'disabled' } } : {}),
+                },
+                timer.signal,
+            );
+        }
+        const caption = result?.choices?.[0]?.message?.content;
+        if (typeof caption !== 'string' || !caption.trim()) throw Error();
+        return caption.trim();
+    } catch (e) {
+        throw Error((conn.native ? tr('酒馆识图接口未返回有效描述') : tr('浏览器识图失败')) + tr('：') + failure(e));
+    } finally {
+        timer.clear();
+    }
+}
+function secureLink(value) {
+    const u = new URL(value);
+    if (
+        u.protocol !== 'https:' ||
+        u.username ||
+        u.password ||
+        u.port ||
+        !u.hostname.includes('.') ||
+        /^[\d.]+$/.test(u.hostname) ||
+        /\.(?:local|localhost)$/.test(u.hostname)
+    )
+        throw Error();
+    return u.href;
+}
+async function upload(conn, data, signal) {
+    const form = new FormData();
+    form.set('file', asBlob(data), 'reference.jpg');
+    const result = await request(conn, '/uploads/images?retention_days=3', form, signal);
+    if (result.retention_days !== 3) throw Error();
+    return secureLink(result.url);
+}
+function pause(signal) {
+    return new Promise((resolve, reject) => {
+        const abort = () => {
+            clearTimeout(timer);
+            reject(new DOMException('Cancelled', 'AbortError'));
+        };
+        const timer = setTimeout(() => {
+            signal.removeEventListener('abort', abort);
+            resolve();
+        }, 3000);
+        if (signal.aborted) abort();
+        else signal.addEventListener('abort', abort, { once: true });
+    });
+}
+async function output(blob) {
+    if (!blob.size || blob.size > 16 * 1024 * 1024) throw Error();
+    const bytes = new Uint8Array(await blob.slice(0, 8).arrayBuffer());
+    const format = bytes[0] === 255 && bytes[1] === 216 ? 'jpg' : bytes.join(',') === '137,80,78,71,13,10,26,10' ? 'png' : null;
+    if (!format) throw Error();
+    return { format, data: (await getBase64Async(blob)).split(',')[1] };
+}
+export class StudioError extends Error {}
+let busy = false;
+export async function generate(job, valid, signal) {
+    if (busy) throw new StudioError(tr('当前页面已有绘图任务，未重复提交。'));
+    const { provider, model, options, prompt, publicUploadCount } = job;
+    const conn = destination('image', job);
+    if (!conn.key) throw new StudioError(tr('请先在「模型与默认参数」中保存生图密钥。'));
+    if (!prompt.trim() || prompt.length > 32000) throw new StudioError(tr('请检查提示词长度。'));
+    const timer = deadline(signal, 14 * 60000);
+    signal = timer.signal;
+    let phase = tr('准备参考图'),
+        id,
+        link,
+        uploaded = false;
+    const check = () => {
+        if (signal.aborted || !valid() || destination('image', job).key !== conn.key) throw Error(tr('聊天或连接已变化'));
+    };
+    busy = true;
+    try {
+        const data = await references(job, signal);
+        check();
+        await credentials.verify(conn.slot, conn.key);
+        check();
+        const payload = { model, prompt, n: 1 };
+        if (provider === 'apimart') {
+            Object.assign(payload, marketOptions(model, options));
+            const publish = requiresPublicRefs(job);
+            if (
+                (publish && data.length ? data.length : undefined) !== publicUploadCount ||
+                data.length > maxReferences(job)
+            )
+                throw Error(tr('参考图数量不符或尚未确认上传。'));
+            if (publish && data.length) {
+                phase = tr('上传参考图');
+                uploaded = true;
+                payload.image_urls = [];
+                for (const image of data) {
+                    check();
+                    payload.image_urls.push(await upload(conn, image, signal));
+                }
+            } else if (data.length) payload.image_urls = data;
+            check();
+            phase = tr('提交绘图');
+            const created = await request(conn, '/images/generations', payload, signal);
+            const taskId = created?.data?.[0]?.task_id;
+            if (typeof taskId !== 'string' || !/^[-\w]{1,160}$/.test(taskId)) throw Error();
+            id = taskId;
+            phase = tr('查询进度');
+            for (;;) {
+                await pause(signal);
+                const task = (await request(conn, '/tasks/' + id, undefined, signal)).data;
+                if (['pending', 'processing'].includes(task?.status)) continue;
+                if (['failed', 'cancelled', 'canceled'].includes(task?.status)) {
+                    phase = tr('服务商生成');
+                    throw Error();
+                }
+                if (task?.status !== 'completed') throw Error();
+                phase = tr('下载成图');
+                link = secureLink(task.result.images[0].url[0]);
+                // No authentication, cookies, chat info or referrer on a signed CDN URL.
+                const res = await fetch(link, { credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', signal });
+                if (!res.ok) throw Error();
+                return await output(await res.blob());
+            }
+        }
+        if (!['openai', 'custom'].includes(provider) || !['auto', '1024x1024', '1024x1536', '1536x1024'].includes(options.size))
+            throw Error();
+        payload.size = options.size;
+        let body = payload;
+        if (data.length) {
+            body = new FormData();
+            for (const [k, v] of Object.entries(payload)) body.set(k, String(v));
+            data.forEach((s, i) => body.append(data.length === 1 ? 'image' : 'image[]', asBlob(s), `ref${i + 1}.jpg`));
+        }
+        check();
+        phase = tr('提交绘图');
+        const response = await request(conn, data.length ? '/images/edits' : '/images/generations', body, signal);
+        phase = tr('读取成图');
+        const b64 = response?.data?.[0]?.b64_json;
+        if (!b64) throw Error();
+        return await output(asBlob('data:image/png;base64,' + b64));
+    } catch (e) {
+        if (phase === tr('准备参考图') && e.message === tr('无法确认服务器密钥，未提交。请检查连接并刷新页面。')) throw new StudioError(e.message);
+        if (phase === tr('准备参考图'))
+            throw new StudioError(
+                tr('未提交生图。') + (/^(参考图|聊天或连接|请核对|请通过)/.test(e.message) ? e.message : tr('请检查参考图、尺寸与网络。')),
+            );
+        const error = new StudioError(
+            tr('{0}失败{1}。{2}{3}未自动重试，请先查服务商记录。', phase, phase === tr('服务商生成') ? '' : tr('：') + failure(e), id ? tr('任务 ') + id + tr('。') : '', uploaded ? tr('参考图可能已上传并保留 3 天。') : ''),
+        );
+        if (link) error.link = link;
+        throw error;
+    } finally {
+        timer.clear();
+        busy = false;
+    }
+}

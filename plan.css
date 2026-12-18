@@ -1,0 +1,127 @@
+#ais-review :is(#sr-plan-area, #sr-audit-area) {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+#ais-review :is(#sr-cast-box, #sr-audit) summary {
+    min-height: 36px;
+    box-sizing: border-box;
+    padding: 8px 1px;
+    font-size: 14px;
+    line-height: 1.5;
+    color: var(--sr-title);
+    cursor: pointer;
+}
+#ais-review :is(#sr-cast-summary, #sr-plan-text) {
+    color: var(--sr-action);
+    font-size: 13px;
+    white-space: pre-line;
+}
+#ais-review #sr-cast-box label {
+    margin: 4px 0;
+    flex-wrap: nowrap;
+    gap: 6px;
+    min-height: 36px;
+    color: #dce8e7;
+    font-size: 14px;
+}
+#ais-review #sr-cast-box :is(input[type='text'], input:not([type]), select, textarea) {
+    box-sizing: border-box;
+    display: block;
+    flex: 1;
+    min-width: 0;
+    width: 100%;
+    min-height: 40px;
+    padding: 6px 8px;
+    border-radius: 9px;
+    border: 1px solid var(--sr-border);
+    color: #e4efea;
+    background: var(--sr-field);
+    font: 16px/1.35 system-ui;
+    appearance: auto;
+    text-overflow: ellipsis;
+    user-select: text;
+    -webkit-user-select: text;
+}
+#ais-review .sr-member {
+    margin: 7px 0;
+    border: 1px solid #405962;
+    border-radius: 10px;
+    padding: 4px 8px 8px;
+    background: #15252e;
+}
+#ais-review :is(.sr-mini, .sr-bind, .sr-person-locks) {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+#ais-review .sr-bind {
+    flex-wrap: nowrap;
+    margin-top: 5px;
+}
+#ais-review :is(.sr-mini, .sr-bind) button {
+    font-size: 13px;
+    color: var(--sr-action);
+    min-height: 40px;
+    padding: 4px 9px;
+}
+#ais-review .sr-mini button {
+    flex: auto;
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+#ais-review #sr-cast-box label:has([type='checkbox']) {
+    justify-content: flex-start;
+    cursor: pointer;
+}
+#ais-review #sr-cast-box [type='checkbox'] {
+    width: 17px;
+    height: 17px;
+    accent-color: var(--sr-action);
+    margin: 0;
+}
+#ais-review .sr-person-locks label {
+    flex: auto;
+}
+#ais-review :is(#sr-cast-error, #sr-history, #sr-conflict-info, #sr-stale small) {
+    color: #ffd69b;
+}
+#ais-review :is(#sr-conflict, #sr-stale) {
+    margin: 6px auto;
+    background: #302e29;
+    border-radius: 8px;
+    padding: 8px;
+}
+#ais-review :is(#sr-conflict, #sr-stale) .sr-mini {
+    margin-top: 6px;
+}
+#ais-review #sr-tabs:has([data-kind='keep']) {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+#ais-review #sr-tabs:has([data-kind='keep']) button {
+    font-size: clamp(12px, 3.3vw, 14px);
+}
+#ais-review #sr-mix-label {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--sr-action);
+    font-size: 14px;
+    min-height: 40px;
+}
+#ais-review #sr-mix-label input {
+    width: 18px;
+    height: 18px;
+}
+#ais-review #sr-plan-text {
+    display: block;
+    margin-bottom: 8px;
+    padding-left: 8px;
+    border-left: 2px solid #70a998;
+}
+#ais-review #sr-consistency:has(label[hidden]) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 10px;
+}

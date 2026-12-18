@@ -1,0 +1,12 @@
+{
+    "display_name": "AI Image Studio · AI增强生图",
+    "author": "AI Image Studio",
+    "version": "1.0.0",
+    "loading_order": 111,
+    "requires": [],
+    "optional": [],
+    "js": "index.js",
+    "css": "style.css",
+    "hooks": { "activate": "init" },
+    "auto_update": false
+}

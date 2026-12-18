@@ -1,0 +1,118 @@
+import { tr } from './i18n.js';
+import { createThumbnail, getBase64Async } from '/scripts/utils.js';
+import { context, config, imageUrl, modal, currentChat, warn } from './ui.js';
+import { modelTarget } from './models.js';
+import { recognize } from './browser-service.js';
+
+let reading = false;
+export async function describe(input, valid = () => true) {
+    if (reading) return;
+    let target;
+    try { target = modelTarget('vision'); } catch (error) { return warn(error); }
+    reading = true;
+    const same = currentChat(),
+        live = () => same() && valid();
+    const box = modal(
+        tr('识图 · {0}', target.label),
+        `<img class="ais-vision-preview" alt="${tr('待识别图片')}" hidden><label>${tr('想了解什么？')}<textarea rows="5" maxlength="3000"></textarea></label>
+        <small role="status">${tr('正在处理本地图片…')}</small><div class="ais-row"><button data-do="submit" class="ais-primary" disabled>${tr('确认识图 · 按量计费')}</button></div>
+        <section hidden><label>${tr('识图结果 · 可编辑')}<textarea rows="7"></textarea></label><div class="ais-row"><button data-do="copy">${tr('复制')}</button><button data-do="draft">${tr('填入草稿')}</button><button data-do="save">${tr('写入聊天')}</button></div></section>`,
+    );
+    const [question, result] = box.querySelectorAll('textarea'),
+        status = box.querySelector('small'),
+        photo = box.querySelector('img');
+    const btn = (k) => box.querySelector(`[data-do=${k}]`),
+        submit = btn('submit');
+    const controller = new AbortController();
+    const done = new Promise((r) =>
+        box.addEventListener(
+            'close',
+            () => {
+                controller.abort();
+                r();
+            },
+            { once: true },
+        ),
+    );
+    question.value = config().question;
+    box.showModal();
+    try {
+        let file = input?.blob ?? input;
+        if (!(file instanceof Blob)) {
+            const response = await fetch(imageUrl(input.url), { signal: controller.signal, redirect: 'error', cache: 'no-store' });
+            if (!response.ok) throw Error(tr('原图读取失败'));
+            file = await response.blob();
+        }
+        if (file.size > 16 * 1024 * 1024 || !/^image\/(jpeg|png|webp|gif)$/i.test(file.type))
+            throw Error(tr('请选择 16 MiB 以内的 JPEG、PNG、WebP 或 GIF。'));
+        const image = await createThumbnail(await getBase64Async(file), 1920, 1920, 'image/jpeg');
+        if (!live() || !box.open) return;
+        if (!image.startsWith('data:image/jpeg;base64,') || image.length > 12 * 1024 * 1024) throw Error(tr('图片过大或无法解码。'));
+        photo.src = image;
+        photo.hidden = false;
+        status.textContent = tr('只发送这张图片和问题，不发送聊天或角色资料。');
+        const timer = setTimeout(() => {
+            submit.disabled = false;
+        }, 450);
+        submit.onclick = async (e) => {
+            if (!e.isTrusted || submit.disabled || !box.open || !live() || !question.value.trim()) return;
+            submit.disabled = question.disabled = true;
+            status.textContent = tr('正在识图，请勿重复提交…');
+            try {
+                const caption = await recognize(target.request, image, question.value.trim(), controller.signal);
+                if (!live() || !box.open) return box.close();
+                if (!caption?.trim()) throw Error(tr('没有收到有效描述'));
+                result.value = caption;
+                box.querySelector('section').hidden = false;
+                submit.parentElement.hidden = true;
+                btn('save').hidden = input?.source === 'generated' || !context().getCurrentChatId();
+                status.textContent = tr('已提交识图。可编辑，关闭不会改动聊天或原提示词。');
+                result.scrollIntoView({ block: 'nearest' });
+            } catch (error) {
+                status.textContent = error.message + tr('。本次不自动重试，请先核对用量。');
+            }
+        };
+        btn('copy').onclick = async () => {
+            try {
+                await navigator.clipboard.writeText(result.value);
+                status.textContent = tr('已复制');
+            } catch {
+                result.select();
+                status.textContent = tr('请长按复制。');
+            }
+        };
+        btn('draft').onclick = (e) => {
+            if (!e.isTrusted || !live() || !result.value.trim()) return;
+            const input = document.getElementById('send_textarea');
+            input.value += (input.value ? '\n' : '') + result.value;
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+            box.close();
+        };
+        btn('save').onclick = async (e) => {
+            if (!e.isTrusted || !live() || !result.value.trim() || !context().getCurrentChatId() || input?.source === 'generated') return;
+            if (!confirm(tr('将这段描述作为独立文字写入聊天？不会自动回复。')) || !live()) return;
+            btn('save').disabled = true;
+            const c = context(),
+                row = {
+                    name: c.name1,
+                    is_user: true,
+                    is_system: false,
+                    send_date: new Date().toISOString(),
+                    mes: tr('【图片描述】') + result.value,
+                    extra: {},
+                };
+            c.chat.push(row);
+            c.addOneMessage(row);
+            box.close();
+            await c.saveChat();
+        };
+        await done;
+        clearTimeout(timer);
+    } catch (err) {
+        if (box.open) warn(err);
+    } finally {
+        controller.abort();
+        box.remove();
+        reading = false;
+    }
+}

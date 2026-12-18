@@ -1,0 +1,271 @@
+@import url('./review.css');
+@import url('./draw-settings.css');
+@import url('./plan.css');
+@import url('./director.css');
+@import url('./gallery-picker.css');
+#ais-trigger {
+    appearance: none;
+    color: var(--SmartThemeBodyColor);
+    order: 2;
+    align-self: center;
+    flex: 0 0 40px;
+    height: 44px;
+    font: 23px/1 system-ui;
+    cursor: pointer;
+    background: transparent;
+    border: none;
+    border-radius: 10px;
+    touch-action: manipulation;
+    padding: 0;
+    margin: 0;
+}
+/* On our own illustrations only, keep the reviewed vision action instead of a duplicate caption button that replaces the prompt. */
+#chat .mes_img_container:has(> .sr-actions) :is(.ais-vision, .mes_img_caption) {
+    display: none !important;
+}
+#ais-trigger[hidden] {
+    display: none !important;
+}
+#ais-extension .ais-extension-body {
+    display: grid;
+    gap: 8px;
+    padding: 8px 4px;
+}
+#ais-connection {
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+    line-height: 1.65;
+}
+#ais-extension .ais-extension-links {
+    display: grid;
+    grid-template-columns: 1fr 1.25fr;
+    gap: 8px;
+}
+#ais-extension .menu_button {
+    font: inherit;
+    min-height: 44px;
+    margin: 0;
+    width: 100%;
+    white-space: normal;
+}
+#ais-trigger:active,
+#ais-trigger[aria-expanded='true'] {
+    background: #77c2af35;
+}
+.ais-dialog {
+    position: fixed;
+    inset: 0;
+    margin: auto;
+    box-sizing: border-box;
+    width: min(440px, calc(100vw - 24px));
+    max-height: 86vh;
+    max-height: 86dvh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border: 1px solid #456162;
+    border-radius: 18px;
+    background: linear-gradient(155deg, #213a40, #132129 55%);
+    box-shadow: 0 16px 65px #0007;
+    color: #e4ebe9;
+    text-shadow: none;
+    color-scheme: dark;
+    font: 15px/1.5 system-ui;
+    padding: 12px 15px 16px;
+    text-align: left;
+}
+.ais-dialog::backdrop {
+    background: #061016a6;
+}
+.ais-dialog [hidden],
+#ais-refs[hidden] {
+    display: none !important;
+}
+.ais-dialog header,
+.ais-dialog .ais-row,
+.ais-dialog .ais-main,
+.ais-dialog .ais-grid {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 7px;
+    margin: 9px 0;
+}
+.ais-dialog header strong {
+    overflow-wrap: anywhere;
+    min-width: 0;
+}
+.ais-dialog .ais-provider {
+    margin: 10px 0;
+    padding: 4px 10px;
+    border: 1px solid #47636580;
+    border-radius: 12px;
+}
+.ais-dialog .ais-provider details { border: 0; }
+.ais-dialog .ais-provider small { margin-top: 6px; }
+.ais-dialog .ais-provider .ais-row button { flex: 0 0 auto; }
+.ais-dialog .ais-provider .ais-row input { flex: 1 1 0; }
+.ais-dialog header {
+    color: #f4dca3;
+    font-size: 18px;
+    margin-top: 0;
+}
+.ais-dialog button,
+.ais-dialog :is(select, textarea, input:not([type='checkbox'])) {
+    appearance: none;
+    box-sizing: border-box;
+    border: 1px solid #445d61;
+    border-radius: 10px;
+    background: #182b33;
+    color: #cce6dd;
+    min-width: 0;
+    min-height: 43px;
+    font: 15px/1.4 system-ui;
+    margin: 0;
+    padding: 7px;
+    cursor: pointer;
+    touch-action: manipulation;
+    text-shadow: none;
+}
+.ais-dialog button {
+    flex: 1 1 auto;
+    white-space: normal;
+}
+.ais-dialog button:active {
+    background: #375855;
+}
+.ais-dialog button:disabled {
+    opacity: 0.5;
+}
+.ais-dialog [data-do='close'] {
+    flex: 0 0 42px;
+    border: 0;
+    background: transparent;
+    font-size: 26px;
+    line-height: 1;
+}
+.ais-dialog .ais-danger {
+    color: #ffbcae;
+}
+.ais-dialog .ais-primary {
+    background: #a4dfc7;
+    color: #102c2a;
+    font-weight: 650;
+    border-color: transparent;
+}
+.ais-dialog .ais-main button {
+    min-height: 56px;
+}
+.ais-dialog .ais-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.ais-dialog summary {
+    color: #efd8a5;
+    cursor: pointer;
+    padding: 11px 0;
+}
+.ais-dialog details {
+    border-bottom: 1px solid #47636580;
+}
+.ais-dialog small {
+    display: block;
+    line-height: 1.5;
+    color: #afc4c7;
+    overflow-wrap: anywhere;
+}
+.ais-dialog label {
+    display: block;
+    margin-top: 6px;
+}
+.ais-dialog :is(select, textarea, input:not([type='checkbox'])) {
+    width: 100%;
+    font-size: 16px;
+    user-select: text;
+    cursor: auto;
+    background: #102128;
+    display: block;
+}
+.ais-dialog .ais-check {
+    display: flex;
+    align-items: center;
+    min-height: 38px;
+    gap: 8px;
+}
+.ais-dialog img {
+    display: block;
+    max-width: 100%;
+    max-height: 42dvh;
+    object-fit: contain;
+    margin: auto;
+    border-radius: 9px;
+}
+.ais-viewer .ais-photo {
+    display: grid;
+    place-items: center;
+    height: 52vh;
+    height: clamp(170px, 86dvh - 262px, 62dvh);
+    overflow: hidden;
+    background: #09171d;
+    border-radius: 11px;
+    touch-action: pan-y pinch-zoom;
+    user-select: none;
+    -webkit-user-select: none;
+}
+.ais-viewer .ais-photo img {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    max-height: none;
+    object-fit: contain;
+    -webkit-user-drag: none;
+}
+.ais-viewer .ais-nav {
+    display: grid;
+    grid-template-columns: 1fr 1.2fr 1fr;
+    align-items: center;
+    text-align: center;
+    margin-top: 8px;
+    font-variant-numeric: tabular-nums;
+    color: #bde6d9;
+    direction: ltr;
+}
+.ais-dialog.ais-viewer .ais-nav button { font-size: 27px; line-height: 1; min-height: 44px; }
+.ais-viewer small { min-height: 1.5em; text-align: center; }
+.ais-viewer .ais-grid { margin: 0; }
+.ais-dialog img + label {
+    margin-top: 12px;
+}
+.ais-dialog textarea {
+    resize: vertical;
+    margin: 6px 0;
+}
+.ais-dialog img.ais-vision-preview {
+    max-height: 22dvh;
+}
+body.ais-studio .mes .mes_img_container > .sr-actions {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    height: 48px;
+    gap: 0;
+}
+body.ais-studio .mes .mes_img_container > .sr-actions button {
+    font-size: 12px;
+    min-height: 44px;
+    padding: 0 1px;
+}
+body.ais-studio .mes .mes_img_container:has(> .sr-actions) .mes_img_swipes {
+    bottom: 48px;
+}
+@media (max-width: 369px) {
+    #ais-trigger {
+        flex-basis: 33px;
+        font-size: 21px;
+    }
+    .ais-dialog {
+        padding: 9px 11px 12px;
+    }
+    .ais-dialog button {
+        font-size: 14px;
+        padding: 5px;
+    }
+}
