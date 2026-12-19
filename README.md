@@ -10,6 +10,13 @@ English · [简体中文](README.zh-CN.md)
 
 </div>
 
+<p align="center">
+  <img src="docs/demo/demo.webp" alt="Character card cover compared with the generated first-person scene illustration" width="100%">
+</p>
+<p align="center">
+  <sub>Left: Character card cover · Right: First-person illustration generated from the current chat scene</sub>
+</p>
+
 ## Highlights
 
 - **Beyond legacy image workflows**: No tag-stitching, weight syntax, or complex local node graphs—built natively for next-generation semantic models including **Seedream, GPT Image, Nano Banana, Kling, and Grok**.
@@ -22,28 +29,60 @@ English · [简体中文](README.zh-CN.md)
 
 ## Example
 
-> At blue hour, Mara reaches the end of a windswept pier. A tiny brass swallow folds its wings on her glove. Across the water, the last lighthouse goes dark.
+### Next-action preview
+
+Two separate previews generated from the same message using different actions (A: board the train / B: run to the sea). Previews do not send a reply or modify the chat.
 
 <p align="center">
-  <img src="docs/demo/demo.webp" alt="A lighthouse keeper in yellow lifts a lantern above a brass swallow against a teal sea" height="440">&nbsp;&nbsp;&nbsp;<img src="docs/demo/edited.webp" alt="The keeper and swallow in the same composition under falling snow and a green aurora" height="440">
+  <img src="docs/demo/branches.webp" alt="Comparison of two next-action branch previews" width="100%">
+</p>
+
+### Per-person reference binding
+
+Assign **Reference 1 → Mio** and **Reference 2 → Rin** in **Cast**. Each reference locks its character’s appearance while the current scene drives their actions and interaction.
+
+<p align="center">
+  <img src="docs/demo/cast.webp" alt="Two-character reference binding and generated group scene" width="100%">
+</p>
+
+### Natural-language image editing
+
+Select an existing image, open **Edit**, and describe only what should change (e.g., pink sunset and fireworks over the sea while keeping the character, train, and framing). The edited result is saved as a new copy.
+
+<p align="center">
+  <img src="docs/demo/edited.webp" alt="Original platform illustration compared with the edited sunset version" width="100%">
+</p>
+
+<details>
+<summary><strong>See the mobile controls</strong> · Scene, Next action, Cast, Edit, Gallery, and Vision</summary>
+
+<br>
+
+<p align="center">
+  <img src="docs/demo/en-preview.webp" alt="Reviewing and editing the scene prompt" height="460">&nbsp;&nbsp;&nbsp;<img src="docs/demo/en-next.webp" alt="Selecting an action for a next-action preview" height="460">
 </p>
 <p align="center">
-  <sub>Left: Next-action preview (without sending a reply) · Right: Direct edit from the left image</sub><br>
-  <sub>Generated with Seedream 5.0 Flash on APIMart; the edit keeps Mara, the lantern, the swallow, and the composition while swapping dusk for a snowy aurora night.</sub>
+  <sub>Left: Review the complete prompt · Right: Preview a single action</sub>
 </p>
 
 <p align="center">
-  <img src="docs/demo/en-next.webp" alt="Choosing a story branch and describing the lighting" height="500">&nbsp;&nbsp;&nbsp;<img src="docs/demo/en-preview.webp" alt="Reviewing an editable AI draft before generating" height="500">
+  <img src="docs/demo/en-cast.webp" alt="Per-character reference binding screen" height="460">&nbsp;&nbsp;&nbsp;<img src="docs/demo/en-edit.webp" alt="Entering an edit instruction on the selected image" height="460">
 </p>
 <p align="center">
-  <sub>Left: Preview a next action · Right: Review and edit the complete prompt</sub>
+  <sub>Left: Bind each portrait · Right: Edit the selected image</sub>
 </p>
 
 <p align="center">
-  <img src="docs/demo/en-edit.webp" alt="Editing the selected image with one instruction" height="500">&nbsp;&nbsp;&nbsp;<img src="docs/demo/en-vision.webp" alt="Asking a vision model about the illustration and reviewing its description" height="500">
+  <img src="docs/demo/en-gallery.webp" alt="Character gallery view" height="460">&nbsp;&nbsp;&nbsp;<img src="docs/demo/en-vision.webp" alt="Standalone vision analysis result" height="460">
 </p>
 <p align="center">
-  <sub>Left: Natural-language image editing · Right: Standalone vision for lighting and color (mobile demo with DeepSeek Flash)</sub>
+  <sub>Left: Browse the gallery · Right: Standalone vision analysis</sub>
+</p>
+
+</details>
+
+<p align="center">
+  <sub>Demo models: APIMart GPT Image 2.6 Sunburst (generation & edits) · DeepSeek Flash (drafting & vision).</sub>
 </p>
 
 ## Feature Details

@@ -10,6 +10,13 @@
 
 </div>
 
+<p align="center">
+  <img src="docs/demo/demo.webp" alt="角色卡封面与当前剧情插画对比" width="100%">
+</p>
+<p align="center">
+  <sub>左：角色卡封面 · 右：根据当前楼层剧情生成的第一人称插画</sub>
+</p>
+
 ## 核心特色
 
 - **告别传统生图工作流**：摒弃繁琐的 tag 拼接、权重调参和本地节点，原生面向 **Seedream、GPT Image、Nano Banana、Kling、Grok** 等新一代语义生图与改图模型打造。
@@ -22,28 +29,60 @@
 
 ## 效果展示
 
-> 暮色降临，守塔人玛拉走到码头尽头。一只黄铜燕子在她的手套上收拢翅膀。海的那一头，最后一座灯塔熄灭了。
+### 剧情推进预演
+
+基于同一段聊天，分别选择两个不同行动生成的预演画面（A：接过车票上车 / B：跑向海边）。预演不会发送回复，也不会改动聊天记录。
 
 <p align="center">
-  <img src="docs/demo/demo.webp" alt="深青色海浪前，黄雨衣守塔人举起风灯，黄铜燕子从手心飞起" height="440">&nbsp;&nbsp;&nbsp;<img src="docs/demo/edited.webp" alt="守塔人、风灯和燕子仍在原处，天空出现极光和雪花" height="440">
+  <img src="docs/demo/branches.webp" alt="两种不同行动方向的剧情预演效果对比" width="100%">
+</p>
+
+### 多人逐人绑定参考图
+
+在「出场人物」里分别绑定 **图 1 → 澪**、**图 2 → 凛**，由两张参考图各自锁定长相，当前楼层剧情决定两人的动作和互动。
+
+<p align="center">
+  <img src="docs/demo/cast.webp" alt="双人参考图绑定及合照生成效果" width="100%">
+</p>
+
+### 点选原图局部改图
+
+点选已有插画进入「修改画面」，直接输入想改的内容（例如“改成粉色晚霞，海上绽放烟花，保留人物、电车和构图”），新图另存，不覆盖原图。
+
+<p align="center">
+  <img src="docs/demo/edited.webp" alt="原图与局部修改背景后的对比效果" width="100%">
+</p>
+
+<details>
+<summary><strong>展开查看手机操作界面</strong> · 当前剧情、分支预演、逐人绑定、改图、图库与识图</summary>
+
+<br>
+
+<p align="center">
+  <img src="docs/demo/zh-preview.webp" alt="预览和编辑当前剧情的绘图提示词" height="460">&nbsp;&nbsp;&nbsp;<img src="docs/demo/zh-next.webp" alt="选择行动进行剧情预演" height="460">
 </p>
 <p align="center">
-  <sub>左：剧情推进预演（不发送回复） · 右：点选左图直接局部修改背景</sub><br>
-  <sub>由 APIMart Seedream 5.0 Flash 生成；右图保留人物、风灯、燕子与构图，仅将暮色换成飘雪极光。</sub>
+  <sub>左：核对完整提示词 · 右：预演一条行动</sub>
 </p>
 
 <p align="center">
-  <img src="docs/demo/zh-next.webp" alt="从当前楼层选择行动，填写画面要求" height="500">&nbsp;&nbsp;&nbsp;<img src="docs/demo/zh-preview.webp" alt="AI 构思后编辑最终提示词" height="500">
+  <img src="docs/demo/zh-cast.webp" alt="逐人绑定参考图界面" height="460">&nbsp;&nbsp;&nbsp;<img src="docs/demo/zh-edit.webp" alt="点选原图输入修改要求" height="460">
 </p>
 <p align="center">
-  <sub>左：选一条行动预演 · 右：核对并编辑完整提示词</sub>
+  <sub>左：逐人绑定参考图 · 右：点选原图修改</sub>
 </p>
 
 <p align="center">
-  <img src="docs/demo/zh-edit.webp" alt="以当前图片为底图，只输入要改的内容" height="500">&nbsp;&nbsp;&nbsp;<img src="docs/demo/zh-vision.webp" alt="用独立的识图模型提问和编辑结果" height="500">
+  <img src="docs/demo/zh-gallery.webp" alt="角色图库浏览界面" height="460">&nbsp;&nbsp;&nbsp;<img src="docs/demo/zh-vision.webp" alt="独立识图分析结果" height="460">
 </p>
 <p align="center">
-  <sub>左：点选原图自然语言改图 · 右：独立识图分析光线和配色（移动端演示，使用 DeepSeek Flash）</sub>
+  <sub>左：浏览角色图库 · 右：独立识图分析</sub>
+</p>
+
+</details>
+
+<p align="center">
+  <sub>演示使用模型：APIMart GPT Image 2.6 Sunburst（生图/改图）· DeepSeek Flash（构思/识图）。</sub>
 </p>
 
 ## 功能细节
