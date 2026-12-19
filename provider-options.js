@@ -1,4 +1,5 @@
 import { tr } from './i18n.js';
+import { routerFields } from './openrouter-images.js';
 
 export const hasAdvancedOutput = route => route.provider === 'apimart' && route.model === 'seedream-5-5';
 
@@ -26,6 +27,7 @@ function marketFields(model) {
 }
 
 export function outputFields(route) {
+    if (route.provider === 'openrouter') return routerFields(route.model);
     if (route.provider !== 'apimart') return { size: [tr('尺寸'), '1024x1536', '1536x1024', '1024x1024', 'auto'] };
     const { ratios, tiers } = marketFields(route.model);
     const fields = { ratio: [tr('画幅'), ...ratios] };

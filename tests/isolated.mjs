@@ -38,6 +38,8 @@ let file = null,
     fail = false,
     interrupt = false;
 const calls = [];
+const routerBase = 'https://openrouter.ai/api/v1', routerKey = 'mock-router-only';
+let routerReply = () => Response.json({ data: [{ b64_json: '/9j/2Q==' }] });
 globalThis.native = (api, body) => {
     if (api === '/api/files/verify') return Response.json({ [path]: file !== null });
     if (api === '/api/files/delete') {
@@ -72,6 +74,15 @@ globalThis.fetch = async (url, opts) => {
     if (url === 'https://cdn.invalid/output') {
         assert(!opts.headers);
         return new Response(Uint8Array.from([255, 216, 255, 217]));
+    }
+    if (url.startsWith(routerBase + '/')) {
+        assert.equal(opts.headers.Authorization, 'Bearer ' + routerKey);
+        assert.equal(opts.method, 'POST');
+        assert.equal(opts.headers['Content-Type'], 'application/json');
+        assert(!opts.headers['X-CSRF-Token']);
+        if (url === routerBase + '/chat/completions') return Response.json({ choices: [{ message: { content: 'vision OK' } }] });
+        assert.equal(url, routerBase + '/images');
+        return routerReply();
     }
     assert.equal(opts.headers.Authorization, 'Bearer ' + key);
     assert(!opts.headers['X-CSRF-Token']);
@@ -145,6 +156,69 @@ for (const model of [
     assert.equal(sent.resolution, model.startsWith('gpt-') ? options.tier.toLowerCase() : options.tier);
     assert.deepEqual(sent.image_urls, [publ ? 'https://cdn.invalid/temporary' : image]);
 }
+const { routerImages } = await import('../openrouter-images.js');
+const { outputFields, maxReferences, requiresPublicRefs } = await import('../provider-options.js');
+const router = { provider: 'openrouter', model: 'bytedance-seed/seedream-5-5' };
+const visionRoute = { ...router, model: 'openai/gpt-4.1-mini' };
+const routerJob = { ...job, ...router, options: { ratio: '9:16', tier: '1K' } };
+const submit = overrides => generate({ ...routerJob, ...overrides }, () => true, signal);
+assert(!connectionState({ image: router }).image);
+await assert.rejects(submit({}), /保存生图密钥/);
+await changeCredential('vision', visionRoute, routerKey);
+await loadCredentials();
+assert(connectionState({ image: router, vision: visionRoute }).image);
+assert.equal(await recognize(visionRoute, image, 'test', signal), 'vision OK');
+assert.equal(calls.at(-1).url, routerBase + '/chat/completions');
+assert.equal(Object.keys(routerImages).length, 8);
+assert(Object.hasOwn(routerImages, 'google/gemini-3.1-flash-image-preview'));
+assert(!Object.hasOwn(routerImages, 'x-ai/grok-imagine-image-2.0'));
+const otherImage = 'data:image/jpeg;base64,/9j/AQ==';
+for (const model of Object.keys(routerImages)) {
+    const route = { ...router, model };
+    const gpt = model.startsWith('openai/');
+    assert(!requiresPublicRefs(route));
+    assert.equal(maxReferences(route), 10);
+    const fields = outputFields(route);
+    assert.deepEqual(Object.keys(fields), ['ratio', gpt ? 'quality' : 'tier']);
+    assert.equal((fields.quality || fields.tier)[1], gpt ? 'medium' : '1K');
+    const options = { ratio: '3:4', ...(gpt ? { quality: 'medium' } : { tier: '2K' }) };
+    for (const images of [[], [image, otherImage]]) {
+        const before = calls.length;
+        assert.equal((await submit({ model, images, options })).format, 'jpg');
+        assert.equal(calls.length, before + 1);
+        assert.deepEqual(calls.at(-1).body, {
+            model, prompt: job.prompt, n: 1, response_format: 'b64_json', provider: { allow_fallbacks: false }, aspect_ratio: '3:4',
+            ...(gpt ? { quality: 'medium' } : { resolution: '2K' }),
+            ...(images.length ? { input_references: images.map(url => ({ type: 'image_url', image_url: { url } })) } : {}),
+        });
+    }
+}
+const beforeRouterRejections = calls.length;
+for (const invalid of [
+    { model: 'kling-v4-image' }, { model: 'openai/gpt-image-2' }, { options: { ratio: 'bad', tier: '1K' } },
+    { model: 'x-ai/grok-imagine-image-2.0' }, { images: Array(11).fill(image) }, { images: ['https://invalid.example/ref'] },
+    { model: 'google/gemini-nano-banana-3', options: { ratio: 'auto', tier: '1K' } },
+]) await assert.rejects(submit(invalid), /未提交/);
+assert.equal(calls.length, beforeRouterRejections);
+for (const [bytes, format] of [[Buffer.from('89504e470d0a1a0a','hex'), 'png'], [Buffer.from('RIFF0000WEBPVP8 '), 'webp']]) {
+    routerReply = () => Response.json({ data: [{ b64_json: bytes.toString('base64') }] });
+    assert.equal((await submit({})).format, format);
+}
+for (const [reply, reason] of [
+    [() => Response.json({ data: [{ url: 'https://invalid.example/unexpected' }] }), /内嵌图片/],
+    [() => Response.json({ error: { code: 402, message: routerKey } }), /余额不足/],
+    [() => new Response(routerKey, { status: 429 }), /额度限制/],
+    [() => { throw new TypeError(routerKey); }, /跨域/],
+]) {
+    const before = calls.length;
+    routerReply = reply;
+    await assert.rejects(submit({}), err => reason.test(err.message) && /未自动重试/.test(err.message) && !err.message.includes(routerKey));
+    assert.equal(calls.length, before + 1);
+}
+await change(null, router);
+assert(!connectionState({ image: router }).image);
+assert(connectionState(routes).image);
+console.log('PASS OpenRouter: 8 models, text/image input, quality, ordered references, shared vision key, inline output and no fallback.');
 await generate({ ...job, ...example, options: { size: '1024x1024' } }, () => true, signal);
 assert(calls.at(-1).body.get('image'));
 assert.equal(calls.at(-1).url, example.baseUrl + '/images/edits');

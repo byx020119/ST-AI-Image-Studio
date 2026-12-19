@@ -120,15 +120,18 @@ Place the extracted `ST-AI-Image-Studio` folder inside your account's `extension
 | Provider | Supported Models | Notes |
 | :--- | :--- | :--- |
 | **APIMart** | Seedream 5.5, Seedream 5.0 Flash, GPT Image 2, GPT Image 2.6 Sunburst / Flare, Nano Banana 2, Gemini Nano Banana 3, Kling V4 Image, MiniMax H3 Image, Grok Imagine 2.0 Ext | Built-in presets |
+| **OpenRouter** | Seedream 5.5, Seedream 5.0 Flash, GPT Image 2, GPT Image 2.6 Sunburst / Flare, Nano Banana 2 (Preview), Gemini Nano Banana 3, MiniMax H3 Image | [Images API](https://openrouter.ai/docs/guides/overview/multimodal/image-generation) for both generation and editing; inline references |
 | **OpenAI / Custom Image** | OpenAI and Images API compatible endpoints | Returns `data[0].b64_json` (JPEG/PNG); multipart `/images/edits` for image inputs |
 | **Custom Vision** | OpenAI Chat Completions compatible vision models | Requires image input support on `/chat/completions` |
+
+**OpenRouter (v1.0.1):** In **Models & defaults**, select **OpenRouter** for image generation and save your key in the extension. If you already saved one here for OpenRouter vision, it is shared. A native chat key alone cannot generate images. GPT Image uses quality (default: Medium) instead of a resolution tier. Up to 10 reference images are sent inline at confirmation. The eight presets match the original model IDs. For Grok Imagine 2.0 Ext or Kling V4 Image, select APIMart explicitly. There is no automatic provider fallback.
 
 For custom endpoints, enter an HTTPS base URL such as `https://example.com/v1`.
 
 ## Notes
 
 - **API keys**: Stored in plain text in `user/files/ais-api-keys-v1.bin`; spending-limited keys are recommended. Built-in providers share one key across image and vision, while custom endpoints are scoped by purpose and base URL. DeepSeek, OpenAI, and OpenRouter vision fall back to native SillyTavern keys when left blank.
-- **Requests & temporary uploads**: AI drafting sends text only; references are sent upon image generation confirmation. GPT Image 2.6 auto quality may reserve the maximum charge initially. Reference generation with Kling V4 Image or Grok Imagine 2.0 Ext uploads a metadata-stripped copy to APIMart (temporary link valid for 3 days) after confirmation.
+- **Requests & temporary uploads**: AI drafting sends text only; references are sent upon image generation confirmation. On APIMart, GPT Image 2.6 auto quality may reserve the maximum charge initially. Reference generation with Kling V4 Image or Grok Imagine 2.0 Ext uploads a metadata-stripped copy to APIMart (temporary link valid for 3 days) after confirmation.
 - **Requirements**: HTTPS or `localhost`, with browser support for Web Crypto, Canvas, and CORS.
 - **Offline tests**: Run `node tests/isolated.mjs` and `node tests/languages.mjs` with Node.js 22.15+ (mocked, no real keys).
 

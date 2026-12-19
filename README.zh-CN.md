@@ -120,15 +120,18 @@
 | 类型 | 支持范围 | 接口说明 |
 | :--- | :--- | :--- |
 | **APIMart** | Seedream 5.5、Seedream 5.0 Flash、GPT Image 2、GPT Image 2.6 Sunburst / Flare、Nano Banana 2、Gemini Nano Banana 3、Kling V4 Image、MiniMax H3 Image、Grok Imagine 2.0 Ext | 内置预设 |
+| **OpenRouter** | Seedream 5.5、Seedream 5.0 Flash、GPT Image 2、GPT Image 2.6 Sunburst / Flare、Nano Banana 2（Preview）、Gemini Nano Banana 3、MiniMax H3 Image | 生图和改图使用 [Images API](https://openrouter.ai/docs/guides/overview/multimodal/image-generation)，直接附带参考图 |
 | **OpenAI / 自定义生图** | OpenAI 及兼容 Images API 的服务 | 返回 `data[0].b64_json`（JPEG/PNG），带图需支持 `/images/edits` multipart |
 | **自定义识图** | 兼容 OpenAI Chat Completions 的视觉模型 | 需支持 `/chat/completions` 图片输入 |
+
+**OpenRouter（v1.0.1）**：在「模型与默认参数」的生图服务商中选择 OpenRouter，保存扩展密钥。已在本扩展保存过 OpenRouter 识图密钥的可直接共用，只有酒馆原生聊天密钥则不能生图。GPT Image 选择画质（默认中画质），其他型号选择分辨率。参考图在确认时随请求发送，最多 10 张。仅列出与原有型号对应的 8 个选项。需要 Grok Imagine 2.0 Ext 或 Kling V4 Image 请手动选择 APIMart，扩展不会自动切换服务商。
 
 自定义接口填写 HTTPS 根地址即可，例如 `https://example.com/v1`。
 
 ## 说明
 
 - **密钥存储**：扩展密钥以明文保存在 `user/files/ais-api-keys-v1.bin`，建议使用限额密钥。内置服务商的生图与识图共用密钥，自定义接口按用途和根地址区分；DeepSeek、OpenAI、OpenRouter 识图留空时回退使用酒馆原生密钥。
-- **请求与临时上传**：AI 构思仅发送文本，确认生图时才发送参考图；GPT Image 2.6 自动质量可能按最高档预扣。使用 Kling V4 Image 或 Grok Imagine 2.0 Ext 带图生成时，经确认后会上传去元数据的图片副本至 APIMart（临时链接有效 3 天）。
+- **请求与临时上传**：AI 构思仅发送文本，确认生图时才发送参考图；APIMart 的 GPT Image 2.6 自动质量可能按最高档预扣。使用 Kling V4 Image 或 Grok Imagine 2.0 Ext 带图生成时，经确认后会上传去元数据的图片副本至 APIMart（临时链接有效 3 天）。
 - **运行环境**：需通过 HTTPS 或 `localhost` 访问，浏览器需支持 Web Crypto、Canvas 与跨域请求。
 - **离线测试**：Node.js 22.15+ 运行 `node tests/isolated.mjs` 与 `node tests/languages.mjs`（使用 Mock 接口，无需真实密钥）。
 

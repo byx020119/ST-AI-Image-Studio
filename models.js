@@ -1,6 +1,7 @@
 import { hasAdvancedOutput, maxReferences, outputFields, requiresPublicRefs } from './provider-options.js';
 import { tr } from './i18n.js';
 import { config, context, warn } from './ui.js';
+import { routerImages } from './openrouter-images.js';
 import { changeCredential, credentialStatus, loadCredentials } from './browser-service.js';
 
 const names = { apimart: 'APIMart', deepseek: 'DeepSeek', openai: 'OpenAI', openrouter: 'OpenRouter', custom: tr('自定义 · OpenAI 兼容') };
@@ -20,6 +21,7 @@ const catalog = {
             'minimax-h3-image': 'MiniMax H3 Image',
             'grok-imagine-2.0-ext': 'Grok Imagine 2.0 Ext',
         },
+        openrouter: routerImages,
         openai: images,
         custom: images,
     },
@@ -32,6 +34,9 @@ const catalog = {
     },
 };
 const kinds = ['image', 'vision'];
+const fixedImageList = (kind, provider) => kind === 'image' && ['apimart', 'openrouter'].includes(provider);
+const qualities = { low: tr('低画质'), medium: tr('中画质'), high: tr('高画质'), xhigh: tr('超高画质'), max: tr('最高画质') };
+const displayValue = (key, value) => value === 'auto' ? tr('自动') : key === 'quality' ? qualities[value] : value;
 const title = { image: tr('生图模型'), vision: tr('多模态模型（识图）') };
 function selection(kind) {
     const s = config();
@@ -78,10 +83,12 @@ export function modelTarget(kind) {
     if (request.provider === 'custom' && !validBase(request.baseUrl)) throw Error(tr('请先填写{0}的 HTTPS 接口地址。', title[kind]));
     if (!/^[-\w.][\w./:@+-]{0,159}$/.test(request.model)) throw Error(tr('请先填写有效的{0} ID。', title[kind]));
     const market = kind === 'image' && request.provider === 'apimart';
-    if (market && !Object.hasOwn(catalog.image.apimart, request.model)) throw Error(tr('生图服务商不支持此模型，请重新选择。'));
+    if (fixedImageList(kind, request.provider) && !Object.hasOwn(catalog.image[request.provider], request.model)) {
+        throw Error(tr('生图服务商不支持此模型，请重新选择。'));
+    }
     return {
         publicRefs: market && requiresPublicRefs(request),
-        maxRefs: market ? maxReferences(request) : 10,
+        maxRefs: kind === 'image' ? maxReferences(request) : 10,
         costNote: market && request.model.startsWith('gpt-image-2.6-') ? tr('自动质量按最高档预扣，按实际档位结算。') : '',
         request: Object.freeze(request),
         label: label(kind),
@@ -96,7 +103,7 @@ function renderOutput(root, route, previous, change) {
         const control = document.createElement('select'),
             row = document.createElement('label');
         row.textContent = label;
-        for (const value of values) control.add(new Option(value === 'auto' ? tr('自动') : value, value));
+        for (const value of values) control.add(new Option(displayValue(key, value), value));
         options[key] = control.value = [previous?.[key], saved?.[key], values[0]].find((v) => values.includes(v));
         control.dataset.output = key;
         control.onchange = () => {
@@ -117,8 +124,8 @@ export function modelOutput(el, draft, change) {
     const old = draft.previousModel;
     const previous = old?.provider === route.provider && old?.model === route.model ? draft.previousOptions : null;
     const sync = (options) => {
-        el('spec').textContent = Object.values(options)
-            .map((v) => (v === 'auto' ? tr('自动') : v))
+        el('spec').textContent = Object.entries(options)
+            .map(([key, value]) => displayValue(key, value))
             .join(' · ');
     };
     const options = renderOutput(row, route, previous, (values) => {
@@ -198,7 +205,7 @@ export function modelSettings(panel, refresh) {
             provider.value = name;
             model.replaceChildren();
             for (const [value, text] of Object.entries(list)) model.add(new Option(text, value));
-            if (name !== 'deepseek' && !(name === 'apimart' && kind === 'image')) model.add(new Option(tr('手动填写模型 ID'), 'manual'));
+            if (name !== 'deepseek' && !fixedImageList(kind, name)) model.add(new Option(tr('手动填写模型 ID'), 'manual'));
             model.value = item.model;
             id.value = item.id || '';
             base.value = item.baseUrl || '';
@@ -217,7 +224,7 @@ export function modelSettings(panel, refresh) {
                       : name === 'apimart' && kind === 'image'
                         ? tr('按所选模型的分辨率与参考图计费。')
                         : tr('模型须在你的账户中可用。');
-            if (kind === 'image' && name === 'apimart') showMarketNote();
+            if (fixedImageList(kind, name)) showImageNote();
             const note =
                 kind === 'vision' && ['deepseek', 'openai', 'openrouter'].includes(name)
                     ? tr('未单独保存时使用酒馆对应的官方密钥。')
@@ -226,8 +233,12 @@ export function modelSettings(panel, refresh) {
                       : tr('同服务商的直连请求共用密钥。');
             block.querySelector('.ais-key-help').textContent = note + tr('明文保存在酒馆账户中，请勿分享账户备份。');
         };
-        function showMarketNote() {
+        function showImageNote() {
             const target = modelTarget('image');
+            if (target.request.provider === 'openrouter') {
+                block.querySelector('.ais-protocol').textContent = tr('需保存 OpenRouter 扩展密钥。最多 {0} 张参考图，随请求发送，不创建公开链接。', target.maxRefs);
+                return;
+            }
             block.querySelector('.ais-protocol').textContent = target.publicRefs
                 ? tr('最多 {0} 张参考图。带图生成需确认上传至 APIMart 公开链接（3 天），可能另计费。', target.maxRefs)
                 : target.costNote || tr('按所选模型的分辨率与参考图计费。');
@@ -244,7 +255,7 @@ export function modelSettings(panel, refresh) {
         };
         model.onchange = () => {
             selection(kind).item.model = model.value;
-            if (kind === 'image' && provider.value === 'apimart') showMarketNote();
+            if (fixedImageList(kind, provider.value)) showImageNote();
             id.parentElement.hidden = model.value !== 'manual';
             update();
         };

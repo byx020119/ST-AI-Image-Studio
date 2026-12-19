@@ -54,7 +54,7 @@ async function draw({ mode = 'MESSAGE', message, item, action, valid, text = '' 
         toast = toastr.info(tr('正在生成图片，请勿重复提交。'), tr('AI增强生图'), { timeOut: 0, extendedTimeOut: 0 });
         submitted = true;
         const { data, format } = await submitImage(job, controller.signal, clearRefs);
-        if (!data || !['png', 'jpg'].includes(format)) throw Error(tr('未收到有效图片'));
+        if (!data || !['png', 'jpg', 'webp'].includes(format)) throw Error(tr('未收到有效图片'));
         let url;
         try {
             url = await saveBase64AsFile(data, folder, 'ais-' + uid(), format);
@@ -62,7 +62,7 @@ async function draw({ mode = 'MESSAGE', message, item, action, valid, text = '' 
         } catch {
             // A tunnel may disconnect after the browser has already paid for and received the image.
             const d = modal(tr('成图已收到，图库保存未确认'), `<small>${tr('请长按图片保存，并检查酒馆连接和图库。不要重复付费生成。')}</small><img alt="${tr('本次成图')}">`);
-            d.querySelector('img').src = `data:image/${format === 'jpg' ? 'jpeg' : 'png'};base64,${data}`;
+            d.querySelector('img').src = `data:image/${format === 'jpg' ? 'jpeg' : format};base64,${data}`;
             d.onclose = () => d.remove();
             d.showModal();
             return;

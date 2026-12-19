@@ -6,6 +6,7 @@ import { asBlob, references, host } from './browser-media.js';
 import { marketOptions, maxReferences, requiresPublicRefs } from './provider-options.js';
 export { marketOptions };
 import { credentialFile } from './credentials.js';
+import { routerPayload } from './openrouter-images.js';
 
 const endpoints = {
     apimart: 'https://api.apimart.ai/v1',
@@ -99,7 +100,8 @@ async function request(conn, path, content, signal) {
 }
 function failure(e) {
     return (
-        { 400: tr('请求参数被拒绝'), 401: tr('密钥无效'), 402: tr('余额不足'), 403: tr('没有访问权限'), 429: tr('超过频率或额度限制') }[e.code] ||
+        { 400: tr('请求参数被拒绝'), 401: tr('密钥无效'), 402: tr('余额不足'), 403: tr('没有访问权限'),
+            413: tr('参考图数据过大，请减少图片或缩小尺寸'), 422: tr('请求参数被拒绝'), 429: tr('超过频率或额度限制') }[e.code] ||
         (e.name === 'AbortError' ? tr('超时或中断') : e.code ? 'HTTP ' + e.code : tr('网络、跨域限制或响应格式异常'))
     );
 }
@@ -188,8 +190,12 @@ function pause(signal) {
 }
 async function output(blob) {
     if (!blob.size || blob.size > 16 * 1024 * 1024) throw Error();
-    const bytes = new Uint8Array(await blob.slice(0, 8).arrayBuffer());
-    const format = bytes[0] === 255 && bytes[1] === 216 ? 'jpg' : bytes.join(',') === '137,80,78,71,13,10,26,10' ? 'png' : null;
+    const bytes = new Uint8Array(await blob.slice(0, 16).arrayBuffer());
+    const head = String.fromCharCode(...bytes);
+    let format;
+    if (bytes[0] === 255 && bytes[1] === 216) format = 'jpg';
+    else if (head.startsWith('\x89PNG\r\n\x1a\n')) format = 'png';
+    else if (/^RIFF[\s\S]{4}WEBPVP8[ LX]/.test(head)) format = 'webp';
     if (!format) throw Error();
     return { format, data: (await getBase64Async(blob)).split(',')[1] };
 }
@@ -216,6 +222,19 @@ export async function generate(job, valid, signal) {
         check();
         await credentials.verify(conn.slot, conn.key);
         check();
+        if (provider === 'openrouter') {
+            const body = routerPayload(model, prompt, options, data);
+            phase = tr('提交绘图');
+            const response = await request(conn, '/images', body, signal);
+            if (response?.error) {
+                const code = Number(response.error.code);
+                throw Object.assign(Error(), { code: Number.isInteger(code) && code >= 400 && code < 600 ? code : 0 });
+            }
+            phase = tr('读取成图');
+            const b64 = response?.data?.[0]?.b64_json;
+            if (typeof b64 !== 'string' || !b64) throw Error();
+            return await output(asBlob('data:image/png;base64,' + b64));
+        }
         const payload = { model, prompt, n: 1 };
         if (provider === 'apimart') {
             Object.assign(payload, marketOptions(model, options));
@@ -280,8 +299,10 @@ export async function generate(job, valid, signal) {
             throw new StudioError(
                 tr('未提交生图。') + (/^(参考图|聊天或连接|请核对|请通过)/.test(e.message) ? e.message : tr('请检查参考图、尺寸与网络。')),
             );
+        const reason = provider === 'openrouter' && phase === tr('读取成图')
+            ? tr('未收到有效的内嵌图片，请检查 OpenRouter 活动记录') : failure(e);
         const error = new StudioError(
-            tr('{0}失败{1}。{2}{3}未自动重试，请先查服务商记录。', phase, phase === tr('服务商生成') ? '' : tr('：') + failure(e), id ? tr('任务 ') + id + tr('。') : '', uploaded ? tr('参考图可能已上传并保留 3 天。') : ''),
+            tr('{0}失败{1}。{2}{3}未自动重试，请先查服务商记录。', phase, phase === tr('服务商生成') ? '' : tr('：') + reason, id ? tr('任务 ') + id + tr('。') : '', uploaded ? tr('参考图可能已上传并保留 3 天。') : ''),
         );
         if (link) error.link = link;
         throw error;
