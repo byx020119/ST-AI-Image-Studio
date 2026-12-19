@@ -2,11 +2,11 @@
 
 # AI Image Studio
 
-**Story illustration, image editing, and vision extension for SillyTavern—built for frontier image models**
+**Story illustration, image editing, and vision extension for SillyTavern—built for frontier cloud and local image models**
 
 English · [简体中文](README.zh-CN.md)
 
-[Highlights](#highlights) · [Example](#example) · [Install](#install) · [Quick Start](#quick-start) · [Providers](#providers)
+[Highlights](#highlights) · [Example](#example) · [Install](#install) · [Quick Start](#quick-start) · [Providers](#providers) · [Local Image Generation](#local-image-generation)
 
 </div>
 
@@ -19,7 +19,7 @@ English · [简体中文](README.zh-CN.md)
 
 ## Highlights
 
-- **Beyond legacy image workflows**: No tag-stitching, weight syntax, or complex local node graphs—built natively for next-generation semantic models including **Seedream, GPT Image, Nano Banana, Kling, and Grok**.
+- **Frontier cloud + local image generation**: Built natively for next-generation semantic models including **Seedream, GPT Image, Nano Banana, Kling, and Grok**—no tag-stitching or weight syntax required—while also connecting directly to local **ComfyUI, SD WebUI / Forge**, and OpenAI-compatible image services.
 - **Two-click simplicity, full creative freedom**: Automatically reads the current scene, character cards, lorebooks, and MVU state. Click **AI draft → Confirm** for instant story- and character-faithful illustrations, or add a few words to guide the idea, edit the complete prompt, or draw freely in **Custom** mode.
 - **High-consistency story illustration**: Strips thinking blocks, status panels, and trailing action choices to anchor on the latest visible moment. Combines **per-person reference binding**, **first-person framing**, and **Lock build**, preserving off-screen interaction cues rather than falling back to stiff poses.
 - **Next-action previews · Natural-language edits · Standalone vision**: Pick an action to **preview what happens next without sending a reply**, select any existing image to **edit or redraw in plain language**, and manage results with **standalone vision** and a **cross-chat safe-delete gallery**.
@@ -98,19 +98,24 @@ Select an existing image, open **Edit**, and describe only what should change (e
 ### Via Extension Manager
 
 1. Open **Extensions → Install extension** in SillyTavern.
-2. Paste this repository's Git URL and install.
+2. Paste the Git URL below and install:
+
+```text
+https://github.com/byx020119/ST-AI-Image-Studio.git
+```
+
 3. Reload SillyTavern.
 
 ### Manual Install
 
-Place the extracted `ST-AI-Image-Studio` folder inside your account's `extensions/` directory with `manifest.json` directly at the top level, then reload. Do not install with both methods.
+Place the extracted `ST-AI-Image-Studio` folder inside your account's `extensions/` directory so the manifest is at `extensions/ST-AI-Image-Studio/manifest.json`, then reload. Do not install with both methods.
 
 - Tested on **SillyTavern 1.19.1**; no server plugin or extra dependencies required.
 
 ## Quick Start
 
 1. Click the brush icon next to the chat input, or open **Extensions → AI Image Studio** (the brush can be hidden in settings).
-2. Expand **Models & defaults**, select your image and vision providers/models, and save your API keys if required (defaults: APIMart Seedream 5.5 / DeepSeek Flash). For a local GPU, see [Local image generation](#local-image-generation).
+2. Expand **Models & defaults**, select your cloud or local image and vision providers/models, and save your API keys for cloud providers (defaults: APIMart Seedream 5.5 / DeepSeek Flash).
 3. Open **Draw**, pick a mode, and assign cast references if needed.
 4. Run **AI draft** or go straight to the preview to edit the full prompt, then confirm to generate.
 5. Switch to **Vision** to pick an image, edit the question, and analyze it.
@@ -121,53 +126,60 @@ Place the extracted `ST-AI-Image-Studio` folder inside your account's `extension
 | :--- | :--- | :--- |
 | **APIMart** | Seedream 5.5, Seedream 5.0 Flash, GPT Image 2, GPT Image 2.6 Sunburst / Flare, Nano Banana 2, Gemini Nano Banana 3, Kling V4 Image, MiniMax H3 Image, Grok Imagine 2.0 Ext | Built-in presets |
 | **OpenRouter** | Seedream 5.5, Seedream 5.0 Flash, GPT Image 2, GPT Image 2.6 Sunburst / Flare, Nano Banana 2 (Preview), Gemini Nano Banana 3, MiniMax H3 Image | [Images API](https://openrouter.ai/docs/guides/overview/multimodal/image-generation) for both generation and editing; inline references |
-| **OpenAI / Custom Image** | OpenAI and Images API compatible endpoints | Returns `data[0].b64_json` (JPEG/PNG); multipart `/images/edits` for image inputs |
-| **Local · ComfyUI** | Standard SD / SDXL checkpoints | Built-in text and image workflows, or import compatible API JSON |
-| **Local · SD WebUI / Forge** | Current or selected checkpoint | Automatic1111 API: `txt2img` and `img2img` |
-| **Local · OpenAI compatible** | Self-hosted Images API | Inline `b64_json`; multipart `/images/edits` for image inputs |
+| **OpenAI / Custom Image** | OpenAI and Images API compatible cloud or local endpoints | Returns `data[0].b64_json` (JPEG/PNG); multipart `/images/edits` for image inputs |
 | **Custom Vision** | OpenAI Chat Completions compatible vision models | Requires image input support on `/chat/completions` |
 
 **OpenRouter (v1.0.1):** In **Models & defaults**, select **OpenRouter** for image generation and save your key in the extension. If you already saved one here for OpenRouter vision, it is shared. A native chat key alone cannot generate images. GPT Image uses quality (default: Medium) instead of a resolution tier. Up to 10 reference images are sent inline at confirmation. The eight presets match the original model IDs. For Grok Imagine 2.0 Ext or Kling V4 Image, select APIMart explicitly. There is no automatic provider fallback.
 
 For custom cloud endpoints, enter an HTTPS base URL such as `https://example.com/v1`.
 
-### Local image generation
+## Local Image Generation
 
-**New in v1.1.0.** Run your own image service first. The extension connects from the **browser**, not the SillyTavern server. It does not install models, start services or open ports.
+Start your local image service first, then select the local provider under **Models & defaults → Images** and enter its base URL:
 
-1. In **Models & defaults → Images**, choose a **Local** provider. Use the API root, not a generation URL:
-   - **ComfyUI** — `http://127.0.0.1:8188`. Use a checkpoint that works in a standard `CheckpointLoaderSimple` graph.
-   - **SD WebUI / Forge** — `http://127.0.0.1:7860`. Enable `--api`. Keep the current checkpoint or request a per-job override with restoration; avoid changing models on a shared server.
-   - **OpenAI compatible** — e.g. `http://127.0.0.1:8080/v1`. Requires an **Images** API, not just chat completions.
-2. Leave the key blank for a service without authentication. Otherwise save a Bearer key (WebUI also accepts `username:password` for Basic authentication). Credentials are scoped to the adapter and base URL. Use HTTPS outside loopback.
-3. **Test connection** and **Refresh models** only read the selected endpoint. Select a model or enter its exact name manually. Model discovery does not guarantee image support. If `/models` is unavailable on a compatible API, enter the ID manually.
-4. In **Draw**, remove all references (including the card cover) for text-to-image, or select your images and check their numbers in the preview. ComfyUI and WebUI offer size, steps, CFG and denoise. Denoise applies to a base image, not to control-only inputs. References guide the model; they do not guarantee identity or precise edits. **AI draft** and refinement still use the active chat model and may cost money.
+| Service | Example URL (same machine) | Setup |
+| :--- | :--- | :--- |
+| **ComfyUI** | `http://127.0.0.1:8188` | Select an SD or SDXL checkpoint; built-in workflows support text-to-image and single-image reference |
+| **SD WebUI / Forge** | `http://127.0.0.1:7860` | Start with `--api`; can reuse the currently loaded checkpoint |
+| **OpenAI compatible** | `http://127.0.0.1:8080/v1` | Requires Images API support, plus `/images/edits` for editing |
 
-**Multiple references** (up to 10 total, including the base):
-
-- **ComfyUI** — The built-ins accept zero or one image. Import a matching workflow for each additional count. Try the [two-image IPAdapter template](docs/workflows/dual-ipadapter.json): save the raw JSON and use **Import workflow** in the extension. Requires compatible [ComfyUI_IPAdapter_plus](https://github.com/cubiq/ComfyUI_IPAdapter_plus) nodes, STANDARD adapter weights and CLIP Vision on the GPU host. Image 1 is the starting image and image 2 guides appearance. No model files are bundled.
-- **SD WebUI / Forge** — Choose **Load ControlNet**, then **Add control unit** for each extra image. Select its control model, preprocessor and weight. For example: image 1 is the base, image 2 feeds a pose unit and image 3 a depth unit. Only the first required units run, up to the server limit or nine units. Requires a compatible ControlNet extension and its model/module discovery APIs. If the configuration cannot be verified, no images are submitted.
-- **Local OpenAI compatible** — Uses multipart `image` for a single image or ordered `image[]` parts for multiple images. Check the model and server limit first. There is no single-image retry.
-
-When editing, explicitly include the selected illustration alongside manual references to keep it as the base. The preview shows the mapping. For ComfyUI and WebUI, the original can be the last numbered image and still go to the base slot; the others stay in order. OpenAI-compatible APIs receive all images in the displayed order.
+Click **Test connection → Refresh models** to select a model (or type the model name manually). For text-only generation, deselect all reference images, including the character card cover.
 
 <details>
-<summary>Connecting from a phone, CORS and ComfyUI workflow imports</summary>
+<summary><strong>Connecting from a phone & CORS setup</strong></summary>
 
-`127.0.0.1` always means the device running the browser. On a phone, use a reachable private address or a trusted HTTPS endpoint for the GPU computer. HTTP accepts loopback, private IPv4 and Tailscale-range IPs. Browsers may block mixed content or require local network permission. Never expose an unauthenticated API to the public internet.
+<br>
 
-Allow only the exact SillyTavern **origin** (scheme, host and port) on the image service. For example, if you open `http://127.0.0.1:8000` on the same PC, use `--enable-cors-header http://127.0.0.1:8000` for ComfyUI, or `--api --cors-allow-origins http://127.0.0.1:8000` for compatible WebUI builds. Replace that origin with yours. These are **image service** flags, not SillyTavern flags. A successful GET does not prove the server allows cross-origin POSTs.
+The browser connects directly to the image service. When opening SillyTavern on a phone, replace `127.0.0.1` with the LAN IP of the machine running the image service. Do not expose unauthenticated local services to the public internet.
 
-**ComfyUI:** No import is required. For a custom graph, use **File → Export (API)** and import trusted JSON (≤128 KiB), not canvas JSON. One workflow is saved per exact image count (0–10). Every connected `LoadImage` counts once. A base linked to `VAEEncode` comes first, then remaining nodes in ascending numeric ID order. Check the node IDs in the preview. Edits and redraws with an image require a base. Supported: one standard checkpoint, separate positive/negative `CLIPTextEncode` nodes, one `KSampler`, `VAEDecode` and one `SaveImage` or `PreviewImage`; `EmptyLatentImage` for text or `LoadImage → [ImageScale] → VAEEncode` for an image. Also supported: `LoraLoader`, `CLIPSetLastLayer`, chained `ControlNetApplyAdvanced` with `ControlNetLoader` (optional `Canny`), and `IPAdapter` / `IPAdapterAdvanced` with `IPAdapterUnifiedLoader` (no masks, negative images or separate vision input). Unconnected nodes, arbitrary custom nodes and multi-stage graphs are rejected. The adapter keeps the negative prompt, sampler, scheduler and supported LoRAs, but supplies the final positive prompt, checkpoint, size, steps, CFG, denoise, random seed, single-image batch and filenames. **Reset workflows** clears all imports and restores the two built-ins. References remain in ComfyUI's `input` directory; server outputs and history are separate from the SillyTavern gallery.
+If the browser reports a CORS error, allow your exact SillyTavern origin (including scheme and port) in the service's startup flags. For example, if SillyTavern runs at `http://127.0.0.1:8000`:
+
+- **ComfyUI**: `--enable-cors-header http://127.0.0.1:8000`
+- **SD WebUI / Forge**: `--api --cors-allow-origins http://127.0.0.1:8000`
+
+> If you open SillyTavern over HTTPS, the browser may block mixed-content requests to HTTP local addresses.
+
+</details>
+
+<details>
+<summary><strong>Using multiple reference images locally</strong></summary>
+
+<br>
+
+Up to 10 images (including the base image) can be sent, depending on model and backend limits. Review each image's role in the preview before submitting:
+
+- **ComfyUI**: Import an API workflow matching the number of image inputs. You can try the [two-image IPAdapter template](docs/workflows/dual-ipadapter.json) (Image 1 as base, Image 2 for appearance), which requires [ComfyUI_IPAdapter_plus](https://github.com/cubiq/ComfyUI_IPAdapter_plus), STANDARD weights, and CLIP Vision.
+- **SD WebUI / Forge**: Requires ControlNet. Click **Load ControlNet** and add one control unit per reference image after the base.
+- **OpenAI compatible**: Sends images in preview order; make sure the endpoint supports multi-image edits.
 
 </details>
 
 ## Notes
 
-- **API keys**: Stored in plain text in `user/files/ais-api-keys-v1.bin`; spending-limited keys are recommended. Built-in providers share one key across image and vision, while custom endpoints are scoped by purpose and base URL. DeepSeek, OpenAI, and OpenRouter vision fall back to native SillyTavern keys when left blank.
-- **Requests & temporary uploads**: AI drafting sends text only; references are sent upon image generation confirmation. On APIMart, GPT Image 2.6 auto quality may reserve the maximum charge initially. Reference generation with Kling V4 Image or Grok Imagine 2.0 Ext uploads a metadata-stripped copy to APIMart (temporary link valid for 3 days) after confirmation.
+- **API keys**: Stored in plain text in `user/files/ais-api-keys-v1.bin`—keep this file and account backups private; spending-limited keys are recommended. Built-in providers share one key across image and vision, while custom endpoints are scoped by purpose and base URL. DeepSeek, OpenAI, and OpenRouter vision fall back to native SillyTavern keys when left blank.
+- **Costs & request boundaries**: Even when generating images locally, **AI draft** and prompt refinement still call your active chat model and may incur charges. AI drafting sends text only; references are sent upon image generation confirmation. On APIMart, GPT Image 2.6 auto quality may reserve the maximum charge initially. Reference generation with Kling V4 Image or Grok Imagine 2.0 Ext uploads a metadata-stripped copy to APIMart (temporary link valid for 3 days) after confirmation.
 - **Requirements**: HTTPS or `localhost`, with browser support for Web Crypto, Canvas, and CORS.
-- **Offline tests**: Run `node tests/isolated.mjs`, `node tests/local.mjs` and `node tests/languages.mjs` with Node.js 22.15+ (mocked, no real keys).
+- **Offline tests**: Run `node tests/isolated.mjs`, `node tests/languages.mjs`, and `node tests/local.mjs` with Node.js 22.15+ (mocked, no real keys).
 
 ## License
 
