@@ -101,6 +101,14 @@
     border-radius: 12px;
 }
 .ais-dialog .ais-provider details { border: 0; }
+.ais-dialog .ais-local .ais-grid:has([data-local=reset][hidden]) { grid-template-columns: 1fr; }
+.ais-dialog [data-local=controlnet] { grid-column: 1 / -1; }
+.ais-dialog .ais-controls > button { width: 100%; margin-top: 6px; }
+.ais-dialog .ais-unit { margin-top: 8px; padding: 8px; border: 1px solid #47636580; border-radius: 10px; }
+.ais-dialog .ais-unit [data-local=remove-unit] { float: right; color: #ffbcae; min-height: 34px; padding: 4px 9px; }
+.ais-dialog .ais-unit label { clear: both; }
+.ais-dialog .ais-local small[role=status]:not(:empty) { color: #efd8a5; }
+#ais-review #sr-notice, #ais-connection { overflow-wrap: anywhere; }
 .ais-dialog .ais-provider small { margin-top: 6px; }
 .ais-dialog .ais-provider .ais-row button { flex: 0 0 auto; }
 .ais-dialog .ais-provider .ais-row input { flex: 1 1 0; }

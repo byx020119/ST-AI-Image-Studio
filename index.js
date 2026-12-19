@@ -11,6 +11,7 @@ import { describe } from './vision.js';
 import { guardDeletion, manage } from './library.js';
 import { context, currentChat, config, modal, uid, warn } from './ui.js';
 import { modelSettings, modelTarget, routes } from './models.js';
+import { LocalError } from './local-images.js';
 import { connectionState, StudioError } from './browser-service.js';
 
 const modes = { MESSAGE: -1, CHARACTER: 0, USER: 1, SCENARIO: 2, RAW_LAST: 3, NOW: 4, FACE: 5, FREE: 6, BACKGROUND: 7 };
@@ -116,7 +117,7 @@ async function draw({ mode = 'MESSAGE', message, item, action, valid, text = '' 
             d.querySelector('a').href = e.link;
             d.onclose = () => d.remove();
             d.showModal();
-        } else if (e instanceof StudioError || /^(请先设置|请先填写|生图服务商|参考图|角色封面|当前图片|绑定的本地图|图库图片|请重新确认|角色正在回复)/.test(reason)) warn(e);
+        } else if (e instanceof StudioError || e instanceof LocalError || /^(请先设置|请先填写|生图服务商|参考图|角色封面|当前图片|绑定的本地图|图库图片|请重新确认|角色正在回复)/.test(reason)) warn(e);
         else if (submitted)
             toastr.error(tr('生图或保存未完成。请先核对图库与服务商任务记录，避免重复付费。') + (reason.match(/任务 [\w-]+/)?.[0] || ''));
         else toastr.error(tr('无法打开预览，请检查当前消息和扩展设置。'));

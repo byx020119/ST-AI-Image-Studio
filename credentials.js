@@ -111,13 +111,13 @@ export function credentialFile() {
                 file = text;
                 entries = next;
             }),
-        async verify(slot, value) {
+        async verify(slot, value, optional = false) {
             try {
                 if (
                     busy ||
-                    !file ||
-                    !value ||
-                    (await timed((signal) => read(signal, true))) !== file ||
+                    file === undefined ||
+                    (!optional && !value) ||
+                    (await timed((signal) => read(signal, file !== null))) !== file ||
                     !current() ||
                     entries.get(slot) !== value ||
                     busy

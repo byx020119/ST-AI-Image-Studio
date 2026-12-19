@@ -2,6 +2,7 @@ import { english, tr } from './i18n.js';
 import { isGenerating } from '/script.js';
 import { preview as coverPreview } from './browser-media.js';
 import { generate, hasImageKey } from './browser-service.js';
+import { localNotice } from './local-images.js';
 import { createGenerationParameters } from '/scripts/openai.js';
 import { getBase64Async } from '/scripts/utils.js';
 import { getVisualLore } from './lore.js';
@@ -398,7 +399,8 @@ export async function reviewImage(draft, signal) {
             推进动作:action() || undefined, 补充要求:studio.notes || undefined };
     }
     const { provider, model } = draft.target.request;
-    const generator = { provider, model };
+    // Checkpoint names may contain local paths. Do not copy host settings into chat.
+    const generator = draft.target.local ? { provider } : { provider, model };
     const job = { target: draft.target.request, refs: [], options, draft, release: () => { if (active === job) active = null; } };
     active = job;
     let editing = null, prior = null, approved = false, armed = false, refined = false;
@@ -423,17 +425,20 @@ export async function reviewImage(draft, signal) {
     const refCount = () => job.appendLocal || job.refs.length || Number(hasImage());
     const update = () => {
         const busy = Boolean(editing || saving);
-        const tooMany = refCount() > draft.target.maxRefs;
-        const waiting = tooMany || ((cover.checked || job.appendLocal && choice==='cover') && !job.cover) || (local && !job.reference);
+        const count = refCount(), tooMany = count > draft.target.maxRefs;
+        const localInfo = draft.target.local && !tooMany && localNotice(draft.target, count, imageAction && job.appendLocal ? count - 1 : 0, imageAction);
+        const waiting = tooMany || Boolean(localInfo?.error) || ((cover.checked || job.appendLocal && choice==='cover') && !job.cover) || (local && !job.reference);
         const usesImage = hasImage();
-        const modelNote = tooMany ? tr('当前模型最多支持 {0} 张参考图，请减少后再提交。', draft.target.maxRefs) :
-            draft.target.publicRefs && usesImage ? tr('需上传参考图至 APIMart 公开链接（3 天），可能另计费。') : draft.target.costNote;
+        const modelNote = tooMany && provider === 'webui' ? tr('请在模型设置中为每张附加图配置一个 ControlNet 单元。') :
+            tooMany && provider === 'comfy' ? tr('没有匹配 {0} 张图的工作流。请调整数量或导入对应工作流。', count) :
+            tooMany ? tr('当前模型最多支持 {0} 张参考图，请减少后再提交。', draft.target.maxRefs) :
+            draft.target.publicRefs && usesImage ? tr('需上传参考图至 APIMart 公开链接（3 天），可能另计费。') : localInfo?.error || draft.target.costNote;
         const baseWarning = modelNote + (edit && job.refs.length && !job.appendLocal ? tr('本次所选图片替代原图，不会提交旧底图。') : '');
         studio.busy(busy);
         for (const control of [cover, source, mix, el('gallery'), el('pick'), el('clear'), el('face'), el('outfit'), el('forget')]) control.disabled = busy;
         el('pin').disabled = busy || waiting;
         if (imageAction) {
-            updateImage?.({ reviewing, busy, armed, ready:payReady, usesImage, baseWarning,
+            updateImage?.({ reviewing, busy, armed, ready:payReady, usesImage, baseWarning, localNotice: localInfo?.notice || '',
                 waiting:waiting || referenceError || (edit && !(job.refs.length || job.reference?.kind === 'image')),
                 summary:job.appendLocal ? tr('图{0} 为修改底图，前 {1} 张为参考图', job.appendLocal, job.refs.length) : tr('{0} · {1} 张', refName(lastMode), job.refs.length || 1) });
             return;
@@ -482,7 +487,7 @@ export async function reviewImage(draft, signal) {
         el('rethink').disabled = el('redo').disabled = ai.disabled;
         undo.disabled ||= busy;
         const reason = aiInput.length>4800 ? ai.title : !intent.valid ? tr('请先选择或填写一条行动。') : '';
-        const charge = reviewing ? tr('框内全文将原样发给所选服务商，生成 1 张{0}。重新构思按文字计费。', usesImage ? tr('，参考图另计费') : '') : tr('先预览，确认后才付费生图。仅 AI 构思或优化另收文字费用。');
+        const charge = draft.target.local ? localInfo?.notice || '' : reviewing ? tr('框内全文将原样发给所选服务商，生成 1 张{0}。重新构思按文字计费。', usesImage ? tr('，参考图另计费') : '') : tr('先预览，确认后才付费生图。仅 AI 构思或优化另收文字费用。');
         el('notice').textContent = modelNote + reason + charge;
     };
     let lastMultiple = false, resetSource = false;
@@ -635,10 +640,11 @@ export async function reviewImage(draft, signal) {
         job.refs = refs;
         const manual = refs.length > 0;
         const available = omitted && !draft.editImage && choice !== 'image' ? 'none' : choice;
-        const allowMix = manual && refs.length<10 && available!=='none' && (many() || draft.editImage);
+        const allowMix = manual && refs.length < draft.target.maxRefs && available!=='none' &&
+            (many() || draft.editImage || (draft.target.local && (!imageAction || available === 'image')));
         el('mix-label').hidden = !allowMix;
         if (!allowMix) mix.checked = false;
-        el('mix-text').textContent = tr('同时提交{0}为图{1}（另计费）', refName(available), refs.length+1);
+        el('mix-text').textContent = draft.target.local ? tr('同时提交{0}为图{1}', refName(available), refs.length+1) : tr('同时提交{0}为图{1}（另计费）', refName(available), refs.length+1);
         job.appendLocal = mix.checked ? refs.length+1 : undefined;
         const mode = manual && !mix.checked ? 'manual' : available;
         picker?.setRefs(manual?'manual':mode,refs,mix.checked ? mode : '');
@@ -724,7 +730,7 @@ export async function reviewImage(draft, signal) {
                         if (previewRequest === request && dialog.open && draft.valid()) ready(result);
                     }).catch(() => {
                         if (previewRequest !== request || !dialog.open) return;
-                        if (mix.checked) {
+                        if (mix.checked || draft.target.local) {
                             label.textContent=tr('封面不可用，请取消附加封面或重新选图');
                             return;
                         }
@@ -1001,7 +1007,9 @@ export async function submitImage(job, signal, clearRefs) {
     if (job.draft.target.publicRefs && (publicUploadCount || 0) !== images.length + Number(Boolean(cover || reference))) {
         throw Error(tr('参考图数量已变化，请重新确认上传。'));
     }
-    const result = await generate({ ...job.target, prompt, options, images, cover, reference, appendLocal, publicUploadCount }, () => job.draft.valid(), signal);
+    const requireBase = Boolean(job.draft.imageAction);
+    const primary = requireBase && appendLocal ? appendLocal - 1 : undefined;
+    const result = await generate({ ...job.target, prompt, options, images, cover, reference, appendLocal, publicUploadCount, requireBase, primary }, () => job.draft.valid(), signal);
     if (job.draft.valid()) {
         if (refs.length) clearRefs();
         clearPending();

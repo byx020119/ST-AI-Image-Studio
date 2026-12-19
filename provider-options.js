@@ -1,10 +1,14 @@
 import { tr } from './i18n.js';
 import { routerFields } from './openrouter-images.js';
+import { isLocal, localFields, localLimit } from './local-images.js';
 
 export const hasAdvancedOutput = route => route.provider === 'apimart' && route.model === 'seedream-5-5';
 
 export const requiresPublicRefs = route => route.provider === 'apimart' && ['kling-v4-image', 'grok-imagine-2.0-ext'].includes(route.model);
-export const maxReferences = route => route.provider === 'apimart' && route.model === 'grok-imagine-2.0-ext' ? 5 : 10;
+export function maxReferences(route) {
+    if (isLocal(route.provider)) return localLimit(route);
+    return route.provider === 'apimart' && route.model === 'grok-imagine-2.0-ext' ? 5 : 10;
+}
 
 export function validateReference(route, width, height) {
     if (route.provider !== 'apimart') return;
@@ -27,6 +31,7 @@ function marketFields(model) {
 }
 
 export function outputFields(route) {
+    if (isLocal(route.provider)) return localFields(route.provider);
     if (route.provider === 'openrouter') return routerFields(route.model);
     if (route.provider !== 'apimart') return { size: [tr('尺寸'), '1024x1536', '1536x1024', '1024x1024', 'auto'] };
     const { ratios, tiers } = marketFields(route.model);

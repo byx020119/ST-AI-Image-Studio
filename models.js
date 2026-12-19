@@ -2,9 +2,14 @@ import { hasAdvancedOutput, maxReferences, outputFields, requiresPublicRefs } fr
 import { tr } from './i18n.js';
 import { config, context, warn } from './ui.js';
 import { routerImages } from './openrouter-images.js';
+import { localControls } from './local-settings.js';
+import { isLocal, localDefaults, validateLocal, validLocalModel } from './local-images.js';
 import { changeCredential, credentialStatus, loadCredentials } from './browser-service.js';
 
-const names = { apimart: 'APIMart', deepseek: 'DeepSeek', openai: 'OpenAI', openrouter: 'OpenRouter', custom: tr('自定义 · OpenAI 兼容') };
+const names = {
+    apimart: 'APIMart', deepseek: 'DeepSeek', openai: 'OpenAI', openrouter: 'OpenRouter', custom: tr('自定义 · OpenAI 兼容'),
+    comfy: tr('本地 · ComfyUI'), webui: tr('本地 · SD WebUI / Forge'), localai: tr('本地 · OpenAI 兼容'),
+};
 const images = { 'gpt-image-2': 'GPT Image 2' };
 const vision = { 'gpt-4.1-mini': 'GPT-4.1 mini', 'gpt-5.4-mini': 'GPT-5.4 mini' };
 const catalog = {
@@ -24,6 +29,7 @@ const catalog = {
         openrouter: routerImages,
         openai: images,
         custom: images,
+        comfy: {}, webui: {}, localai: {},
     },
     vision: {
         deepseek: { 'deepseek-flash': 'DeepSeek Flash' },
@@ -44,15 +50,17 @@ function selection(kind) {
     const provider = (group.provider ??= Object.keys(catalog[kind])[0]);
     if (!Object.hasOwn(catalog[kind], provider)) throw Error(tr('不支持当前服务商，请核对模型设置。'));
     const list = catalog[kind][provider];
-    const item = ((group.choices ??= {})[provider] ??= { model: Object.keys(list)[0] });
+    const item = ((group.choices ??= {})[provider] ??= isLocal(provider)
+        ? { baseUrl: localDefaults[provider], model: provider === 'webui' ? '' : 'manual' }
+        : { model: Object.keys(list)[0] });
     return { group, provider, list, item };
 }
 function routeFor(kind) {
     const { provider, item } = selection(kind);
     return {
         provider,
-        model: item.model === 'manual' ? item.id || '' : item.model,
-        ...(provider === 'custom' ? { baseUrl: item.baseUrl || '' } : {}),
+        model: item.model === 'manual' ? item.id || (isLocal(provider) ? null : '') : item.model,
+        ...(provider === 'custom' || isLocal(provider) ? { baseUrl: item.baseUrl || '' } : {}),
     };
 }
 export const routes = () => ({ image: routeFor('image'), vision: routeFor('vision') });
@@ -74,19 +82,25 @@ function validBase(value) {
 function label(kind) {
     const { provider, model, baseUrl } = routeFor(kind);
     const list = catalog[kind][provider];
-    const name = Object.hasOwn(list, model) ? list[model] : model || tr('未填写模型');
+    const name = Object.hasOwn(list, model) ? list[model] : model || (provider === 'webui' && model === '' ? tr('使用 WebUI 当前模型') : tr('未填写模型'));
     return `${provider === 'custom' ? baseUrl || tr('自定义') : names[provider]} · ${name}`;
 }
 // Capture a complete routing decision before rendering the first paid confirmation.
 export function modelTarget(kind) {
     const request = routeFor(kind);
     if (request.provider === 'custom' && !validBase(request.baseUrl)) throw Error(tr('请先填写{0}的 HTTPS 接口地址。', title[kind]));
-    if (!/^[-\w.][\w./:@+-]{0,159}$/.test(request.model)) throw Error(tr('请先填写有效的{0} ID。', title[kind]));
+    const local = isLocal(request.provider);
+    if (local) {
+        validateLocal(request);
+        if (request.provider === 'comfy') request.workflows = structuredClone(selection(kind).item.workflows ?? {});
+        if (request.provider === 'webui') request.controlNet = structuredClone(selection(kind).item.controlNet ?? []);
+    } else if (!/^[-\w.][\w./:@+-]{0,159}$/.test(request.model)) throw Error(tr('请先填写有效的{0} ID。', title[kind]));
     const market = kind === 'image' && request.provider === 'apimart';
     if (fixedImageList(kind, request.provider) && !Object.hasOwn(catalog.image[request.provider], request.model)) {
         throw Error(tr('生图服务商不支持此模型，请重新选择。'));
     }
     return {
+        local,
         publicRefs: market && requiresPublicRefs(request),
         maxRefs: kind === 'image' ? maxReferences(request) : 10,
         costNote: market && request.model.startsWith('gpt-image-2.6-') ? tr('自动质量按最高档预扣，按实际档位结算。') : '',
@@ -96,8 +110,8 @@ export function modelTarget(kind) {
     };
 }
 function renderOutput(root, route, previous, change) {
-    const options = {},
-        saved = selection('image').item.outputs?.[route.model];
+    const { item } = selection('image');
+    const options = {}, saved = isLocal(route.provider) ? item.defaults : item.outputs?.[route.model];
     root.replaceChildren();
     for (const [key, [label, ...values]] of Object.entries(outputFields(route))) {
         const control = document.createElement('select'),
@@ -124,7 +138,7 @@ export function modelOutput(el, draft, change) {
     const old = draft.previousModel;
     const previous = old?.provider === route.provider && old?.model === route.model ? draft.previousOptions : null;
     const sync = (options) => {
-        el('spec').textContent = Object.entries(options)
+        el('spec').textContent = isLocal(route.provider) ? options.size : Object.entries(options)
             .map(([key, value]) => displayValue(key, value))
             .join(' · ');
     };
@@ -176,7 +190,8 @@ export function modelSettings(panel, refresh) {
         if (!extra.hidden)
             renderOutput(extra, route, null, (values) => {
                 const { item } = selection('image');
-                if (route.model && route.model !== '__proto__') (item.outputs ??= {})[route.model] = { ...values };
+                if (isLocal(route.provider)) item.defaults = { ...values };
+                else if (route.model && route.model !== '__proto__') (item.outputs ??= {})[route.model] = { ...values };
                 save();
             });
     }
@@ -199,6 +214,7 @@ export function modelSettings(panel, refresh) {
             remove = block.querySelector('[data-key=delete]');
         fields[kind] = { summary, remove, key, store: block.querySelector('[data-key=save]') };
         for (const name of Object.keys(catalog[kind])) provider.add(new Option(names[name], name));
+        const local = kind === 'image' && localControls({ panel, base, model, id, key, selected: () => selection(kind), update: () => update() });
         const build = () => {
             const { provider: name, list, item } = selection(kind);
             key.value = '';
@@ -211,6 +227,7 @@ export function modelSettings(panel, refresh) {
             base.value = item.baseUrl || '';
             id.parentElement.hidden = item.model !== 'manual';
             base.parentElement.hidden = name !== 'custom';
+            if (local) local.build();
             block.querySelector('details').open = false;
             summary.textContent = tr('API 密钥 · 检查配置中');
             remove.hidden = true;
@@ -225,12 +242,19 @@ export function modelSettings(panel, refresh) {
                         ? tr('按所选模型的分辨率与参考图计费。')
                         : tr('模型须在你的账户中可用。');
             if (fixedImageList(kind, name)) showImageNote();
-            const note =
-                kind === 'vision' && ['deepseek', 'openai', 'openrouter'].includes(name)
-                    ? tr('未单独保存时使用酒馆对应的官方密钥。')
-                    : name === 'custom'
-                      ? tr('仅此用途和地址使用。')
-                      : tr('同服务商的直连请求共用密钥。');
+            if (isLocal(name)) {
+                const help = {
+                    comfy: tr('内置标准检查点工作流。可导入 API JSON。参考图将存入 ComfyUI 的 input 目录。'),
+                    webui: tr('请启用 WebUI API。可沿用当前模型或临时指定检查点。'),
+                    localai: tr('需支持 Images API（b64_json）；带参考图时需支持 /images/edits。'),
+                };
+                block.querySelector('.ais-protocol').textContent = help[name] + tr('浏览器直连，127.0.0.1 指当前设备。') +
+                    (name === 'localai' ? tr('最多 10 张，实际取决于接口。') : '');
+            }
+            let note = tr('同服务商的直连请求共用密钥。');
+            if (isLocal(name)) note = name === 'webui' ? tr('可选：Bearer 密钥或用户名:密码（Basic）。') : tr('可选：仅用于此地址的 Bearer 密钥。');
+            else if (kind === 'vision' && ['deepseek', 'openai', 'openrouter'].includes(name)) note = tr('未单独保存时使用酒馆对应的官方密钥。');
+            else if (name === 'custom') note = tr('仅此用途和地址使用。');
             block.querySelector('.ais-key-help').textContent = note + tr('明文保存在酒馆账户中，请勿分享账户备份。');
         };
         function showImageNote() {
@@ -261,7 +285,8 @@ export function modelSettings(panel, refresh) {
         };
         id.onchange = () => {
             const v = id.value.trim();
-            selection(kind).item.id = id.value = /^[-\w.][\w./:@+-]{0,159}$/.test(v) ? v : '';
+            const valid = isLocal(provider.value) ? validLocalModel(v) : /^[-\w.][\w./:@+-]{0,159}$/.test(v);
+            selection(kind).item.id = id.value = valid ? v : '';
             if (v && !id.value) toastr.warning(tr('模型 ID 格式不正确，请按服务商提供的 ID 填写。'));
             update();
         };
@@ -270,6 +295,7 @@ export function modelSettings(panel, refresh) {
             remove.hidden = true;
         };
         base.onchange = () => {
+            if (isLocal(provider.value)) return local.changeAddress();
             const value = base.value.trim().replace(/\/$/, '');
             selection(kind).item.baseUrl = base.value = validBase(value) ? value : '';
             if (!base.value && value) toastr.warning(tr('请填写不带密钥或查询参数的公网 HTTPS 根地址。'));
@@ -280,10 +306,14 @@ export function modelSettings(panel, refresh) {
             if (!e.isTrusted || !b || b.disabled) return;
             const action = b.dataset.key,
                 snapshot = routes();
+            if (isLocal(provider.value) && (!snapshot[kind].baseUrl || base.value !== snapshot[kind].baseUrl)) return toastr.warning(tr('请先填写接口地址。'));
             if (provider.value === 'custom' && !validBase(snapshot[kind].baseUrl)) return toastr.warning(tr('请先填写接口地址。'));
             if (action === 'save' && !/^[!-~]{8,1024}$/.test(key.value.trim())) return toastr.warning(tr('请检查密钥格式。'));
             const target = snapshot[kind];
-            const label = target.provider === 'custom' ? `${title[kind]} · ${target.baseUrl}` : names[target.provider];
+            if (action === 'save' && isLocal(target.provider) && target.baseUrl.startsWith('http:') &&
+                !/^http:\/\/(?:127\.|localhost\b|\[::1\])/.test(target.baseUrl) &&
+                !confirm(tr('此连接使用 HTTP，密钥和图片可能被网络中的其他人读取。建议使用 HTTPS。仍保存到 {0}？', target.baseUrl))) return;
+            const label = target.baseUrl ? `${title[kind]} · ${target.baseUrl}` : names[target.provider];
             if (action === 'delete' && !confirm(tr('删除 {0} 的扩展密钥？酒馆原生密钥不会删除。', label))) return;
             const value = action === 'delete' ? null : key.value.trim();
             key.value = '';
@@ -325,7 +355,7 @@ export function modelSettings(panel, refresh) {
                               ? tr('已保存')
                               : s?.native
                                 ? tr('复用酒馆密钥')
-                                : tr('未配置');
+                                : s?.optional ? tr('可选 · 未设置') : tr('未配置');
                     const f = fields[kind];
                     f.summary.textContent = tr('API 密钥 · ') + text;
                     f.remove.hidden = !s?.saved;

@@ -68,7 +68,7 @@ export function imagePanel(el, draft, studio, page, change) {
         el('status').textContent = '';
         page(true);
     };
-    return function update({ reviewing, busy, ready, armed, waiting, usesImage, baseWarning, summary }) {
+    return function update({ reviewing, busy, ready, armed, waiting, usesImage, baseWarning, summary, localNotice }) {
         el('heading').textContent = edit ? (reviewing ? tr('确认修改') : tr('修改画面')) : tr('重新生成');
         el('config').hidden = edit && reviewing;
         el('preview').hidden = !reviewing;
@@ -83,7 +83,7 @@ export function imagePanel(el, draft, studio, page, change) {
         const blocked = busy || waiting || !studio.valid || (edit && !original());
         direct.disabled = ai.disabled = rethink.disabled = !edit || !armed || blocked;
         el('confirm').disabled = !reviewing || !ready || !armed || blocked || !field.value.trim() || size > 32000;
-        el('notice').textContent = baseWarning + (reviewing
+        el('notice').textContent = baseWarning + (draft.target.local ? localNotice : reviewing
             ? tr('确认后按框内全文生成 1 张{0}。', usesImage ? tr('，参考图另计费') : tr('（文生图）')) + (edit ? tr('再次优化只使用原修改要求，另收文字费用。') : tr('不调用文字 AI。'))
             : tr('AI 优化仅发送修改要求，按文字计费；直接修改不调用文字 AI。确认后才付费生图。'));
     };

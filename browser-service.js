@@ -7,6 +7,8 @@ import { marketOptions, maxReferences, requiresPublicRefs } from './provider-opt
 export { marketOptions };
 import { credentialFile } from './credentials.js';
 import { routerPayload } from './openrouter-images.js';
+import { checkUnits } from './controlnet.js';
+import { isLocal, localBase, LocalError, discoverLocal, localParams, webuiPayload, runComfy } from './local-images.js';
 
 const endpoints = {
     apimart: 'https://api.apimart.ai/v1',
@@ -24,7 +26,9 @@ export function changeCredential(kind, route, value) {
 function destination(kind, route) {
     const { provider, baseUrl } = route;
     let base;
-    if (provider === 'custom') {
+    if (kind === 'image' && isLocal(provider)) {
+        base = localBase(provider, baseUrl);
+    } else if (provider === 'custom') {
         if (
             typeof baseUrl !== 'string' ||
             !/^https:\/\/[a-z\d.-]+(?:\/[\w.~-]+)*\/?$/i.test(baseUrl) ||
@@ -42,14 +46,16 @@ function destination(kind, route) {
     const slot = JSON.stringify([getCurrentUserHandle(), provider, provider === 'custom' ? kind : '', base]);
     const key = credentials.lookup(slot);
     const native = kind === 'vision' && !key && Object.hasOwn(nativeVision, provider) && !!secret_state[nativeVision[provider]];
-    return { base, slot, key, native };
+    return { base, slot, key, native, provider };
 }
 export function connectionState(routes) {
     const states = {};
     for (const kind of ['image', 'vision']) {
         try {
             const { key, native } = destination(kind, routes[kind]);
-            states[kind] = { configured: !!key || native, saved: !!key, native };
+            const optional = kind === 'image' && isLocal(routes[kind].provider);
+            const configured = optional ? routes[kind].model != null : !!key || native;
+            states[kind] = { configured, saved: !!key, native, optional };
         } catch {
             states[kind] = { invalid: true };
         }
@@ -57,7 +63,7 @@ export function connectionState(routes) {
     return { states, image: states.image.configured, vision: states.vision.configured };
 }
 export function hasImageKey(route) {
-    return !!destination('image', route).key;
+    return !!destination('image', route).key || isLocal(route.provider);
 }
 function deadline(signal, ms) {
     const c = new AbortController(),
@@ -74,8 +80,12 @@ function deadline(signal, ms) {
     };
 }
 // Never reuse getRequestHeaders() for external calls. Never replay a failed POST.
-async function request(conn, path, content, signal) {
-    const headers = { Authorization: 'Bearer ' + conn.key };
+async function request(conn, path, content, signal, binary = false) {
+    const headers = {};
+    if (conn.key) {
+        const basic = conn.provider === 'webui' && conn.key.includes(':');
+        headers.Authorization = basic ? 'Basic ' + btoa(conn.key) : 'Bearer ' + conn.key;
+    }
     let body = content;
     if (content && !(content instanceof FormData)) {
         headers['Content-Type'] = 'application/json';
@@ -96,7 +106,21 @@ async function request(conn, path, content, signal) {
         e.code = r.status;
         throw e;
     }
-    return r.json();
+    return binary ? r.blob() : r.json();
+}
+export async function probeLocal(route, list, signal) {
+    if (!isLocal(route.provider)) throw Error(tr('请选择有效服务商。'));
+    const conn = destination('image', route);
+    const timer = deadline(signal, 15000);
+    try {
+        await credentials.verify(conn.slot, conn.key, true);
+        if (timer.signal.aborted) throw new DOMException('Cancelled', 'AbortError');
+        if (destination('image', route).key !== conn.key) throw new LocalError(tr('服务器密钥已变化，请刷新页面再操作。'));
+        return await discoverLocal(route.provider, list, path => request(conn, path, undefined, timer.signal));
+    } catch (e) {
+        if (e instanceof LocalError || e.message === tr('无法确认服务器密钥，未提交。请检查连接并刷新页面。')) throw e;
+        throw new LocalError(tr('连接失败：{0}。请检查地址、鉴权、CORS 和浏览器的本地网络权限。', failure(e)));
+    } finally { timer.clear(); }
 }
 function failure(e) {
     return (
@@ -205,7 +229,8 @@ export async function generate(job, valid, signal) {
     if (busy) throw new StudioError(tr('当前页面已有绘图任务，未重复提交。'));
     const { provider, model, options, prompt, publicUploadCount } = job;
     const conn = destination('image', job);
-    if (!conn.key) throw new StudioError(tr('请先在「模型与默认参数」中保存生图密钥。'));
+    const local = isLocal(provider);
+    if (!conn.key && !local) throw new StudioError(tr('请先在「模型与默认参数」中保存生图密钥。'));
     if (!prompt.trim() || prompt.length > 32000) throw new StudioError(tr('请检查提示词长度。'));
     const timer = deadline(signal, 14 * 60000);
     signal = timer.signal;
@@ -220,8 +245,35 @@ export async function generate(job, valid, signal) {
     try {
         const data = await references(job, signal);
         check();
-        await credentials.verify(conn.slot, conn.key);
+        const params = local ? localParams(job, data) : null;
+        await credentials.verify(conn.slot, conn.key, local);
         check();
+        if (provider === 'comfy') {
+            const blob = await runComfy(job, data, params, {
+                send: (path, body, binary) => request(conn, path, body, signal, binary),
+                asBlob, check, wait: () => pause(signal), phase: value => { phase = value; },
+            });
+            phase = tr('读取成图');
+            return await output(blob);
+        }
+        if (provider === 'webui') {
+            if (data.length > 1) {
+                const probe = deadline(signal, 15000);
+                try {
+                    await checkUnits(job, data.length - 1, path => request(conn, path, undefined, probe.signal));
+                } catch {
+                    throw new LocalError(tr('无法核实 ControlNet 的单元数、模型或预处理器，请重新读取。未发送图片。'));
+                } finally { probe.clear(); }
+                check();
+            }
+            const body = webuiPayload(job, data, params);
+            phase = tr('提交绘图');
+            const response = await request(conn, data.length ? '/sdapi/v1/img2img' : '/sdapi/v1/txt2img', body, signal);
+            phase = tr('读取成图');
+            if (response?.error || typeof response?.images?.[0] !== 'string') throw Error();
+            const src = response.images[0];
+            return await output(asBlob(src.startsWith('data:') ? src : 'data:image/png;base64,' + src));
+        }
         if (provider === 'openrouter') {
             const body = routerPayload(model, prompt, options, data);
             phase = tr('提交绘图');
@@ -277,7 +329,8 @@ export async function generate(job, valid, signal) {
                 return await output(await res.blob());
             }
         }
-        if (!['openai', 'custom'].includes(provider) || !['auto', '1024x1024', '1024x1536', '1536x1024'].includes(options.size))
+        if (provider === 'localai') payload.response_format = 'b64_json';
+        else if (!['openai', 'custom'].includes(provider) || !['auto', '1024x1024', '1024x1536', '1536x1024'].includes(options.size))
             throw Error();
         payload.size = options.size;
         let body = payload;
@@ -291,9 +344,12 @@ export async function generate(job, valid, signal) {
         const response = await request(conn, data.length ? '/images/edits' : '/images/generations', body, signal);
         phase = tr('读取成图');
         const b64 = response?.data?.[0]?.b64_json;
-        if (!b64) throw Error();
+        if (response?.error || typeof b64 !== 'string' || !b64) throw Error();
         return await output(asBlob('data:image/png;base64,' + b64));
     } catch (e) {
+        if (e instanceof LocalError) throw new StudioError(e.message);
+        if (local && phase !== tr('准备参考图'))
+            throw new StudioError(tr('本地接口 · {0}失败：{1}。未自动重试，请先检查服务端记录。', phase, failure(e)));
         if (phase === tr('准备参考图') && e.message === tr('无法确认服务器密钥，未提交。请检查连接并刷新页面。')) throw new StudioError(e.message);
         if (phase === tr('准备参考图'))
             throw new StudioError(
