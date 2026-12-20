@@ -72,6 +72,13 @@ async function render(blob, limit, signal) {
         canvas.width = canvas.height = 0;
     }
 }
+// Use the same selected file or verified original as generation, never the
+// small preview or the card file with its embedded character data.
+export async function referenceVisionImage(ref, signal) {
+    if (!(ref instanceof Blob) && !/^[a-f0-9]{64}$/.test(ref?.digest)) throw Error(tr('参考图未确认。'));
+    const blob = ref instanceof Blob ? ref : (await picture(ref, signal)).blob;
+    return (await render(blob, 1920, signal)).data;
+}
 export async function preview(ref, signal) {
     const { blob, digest, time } = await picture(ref, signal);
     return { digest, time, thumbnail: (await render(blob, 224, signal)).data };
@@ -165,16 +172,30 @@ export async function galleryOriginal(row, signal) {
 }
 
 export const galleryPageSize = 9;
-export async function gallery({ preferred, fallback, folder, page }, signal) {
+export async function galleryDigest(ref, signal) {
+    return (await picture(ref, signal)).digest;
+}
+export async function folderFiles(folder, signal) {
+    if (!safePart(folder)) throw Error();
+    const files = await (await host('/api/images/list', { folder, sortField: 'date', sortOrder: 'desc' }, signal)).json();
+    if (!Array.isArray(files) || files.some(f => typeof f !== 'string')) throw Error();
+    return files;
+}
+export async function gallery({ preferred, fallback, folder, page, cleared = [] }, signal) {
     const folders = (await (await host('/api/images/folders', {}, signal)).json()).filter(safePart);
     const choices = [preferred, fallback].filter(safePart);
     const currentFolder = choices.find((x) => folders.includes(x)) || choices[0] || null;
     const target = folder === undefined ? currentFolder : folder;
     // The stock list endpoint creates missing directories. Never ask it for a virtual folder.
-    const selected = target === null ? folders : folders.filter((x) => x === target);
+    // Stock hosts can unlink files, not directories. Suppress only galleries
+    // explicitly cleared here, and automatically show them again on refill.
+    const hidden = new Set();
+    const selected = folders.filter(name => target === null || name === target || cleared.includes(name));
     const rows = (
         await mapLimit(selected, 3, async (name) => {
-            const files = await (await host('/api/images/list', { folder: name, sortField: 'date', sortOrder: 'desc' }, signal)).json();
+            const files = await folderFiles(name, signal);
+            if (!files.length && cleared.includes(name)) hidden.add(name);
+            if (target !== null && name !== target) return [];
             return files
                 .filter((f) => safePart(f) && /\.(png|jpe?g|webp)$/i.test(f))
                 .map((f) => ({ folder: name, path: `/user/images/${name}/${f}` }));
@@ -194,5 +215,5 @@ export async function gallery({ preferred, fallback, folder, page }, signal) {
     });
     // Snapshot the folder order. Off-page entries contain paths only, not prefetched images.
     rows.splice(start, items.length, ...items);
-    return { folders, currentFolder, folder: target, page, pages, total, items, rows };
+    return { folders: folders.filter(name => !hidden.has(name)), currentFolder, folder: target, page, pages, total, items, rows };
 }

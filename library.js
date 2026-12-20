@@ -3,7 +3,7 @@ import { isGenerating } from '/script.js';
 import { SCROLL_BEHAVIOR } from '/scripts/constants.js';
 import { modal, context, currentChat, warn } from './ui.js';
 import { galleryLabel, manualRefs, setManualRefs } from './gallery-picker.js';
-import { galleryOriginal } from './browser-media.js';
+import { folderFiles, galleryOriginal } from './browser-media.js';
 import { referenceRequest } from './image-actions.js';
 import { recipeOf, removableIllustration, syncDeletedMedia, isIllustrationOnly } from './messages.js';
 import { reviewBusy } from './review.js';
@@ -180,6 +180,72 @@ export async function manage(rows, index, valid) {
 }
 
 let deleting = false;
+export const deletionBusy = () => deleting;
+
+export async function removeGallery(folder, rows, valid) {
+    if (!folder || !valid()) return;
+    if (deleting || reviewBusy() || isGenerating()) {
+        toastr.info(tr('请等当前任务结束再删除。'));
+        return;
+    }
+    const c = context();
+    const d = modal(tr('删除图库'), `<p class="ais-folder-name"></p><small role="status"></small>
+        <div class="ais-row"><button type="button" data-do="cancel">${tr('取消')}</button>
+        <button type="button" data-do="remove-folder" class="ais-danger">${tr('确认删除')}</button></div>`);
+    const submit = d.querySelector('[data-do=remove-folder]'), cancel = d.querySelector('[data-do=cancel]'), status = d.querySelector('small');
+    d.querySelector('p').textContent = tr('文件夹：{0}', folder);
+    status.textContent = rows.length ? tr('共 {0} 张（包含其他页及非本扩展的图片）。将永久删除未被引用的 JPG、PNG、WebP 原图，无法撤销。聊天、分支仍在用的图片会保留。核对原图可能消耗流量。', rows.length)
+        : tr('从列表移除这个空图库？存入新图片后会重新显示。');
+    const controller = new AbortController(), deleted = new Set();
+    const live = () => d.open && valid() && !reviewBusy() && !isGenerating();
+    const progress = (stage, n, total) => {
+        status.textContent = stage === 'check' ? tr('核对原图 {0} / {1}', n, total) : tr('正在删除 {0} / {1}', n, total);
+    };
+    let task;
+    const run = async () => {
+        submit.disabled = true;
+        cancel.textContent = tr('停止');
+        status.textContent = tr('正在核对聊天存档…');
+        try {
+            const result = await removeUnused(c, [], live, { kind:'folder', folder, rows, signal:controller.signal, deleted, progress });
+            if (!live()) throw Error();
+            const empty = !result.shared && !result.failed && !(await folderFiles(folder, controller.signal)).length;
+            if (!live()) throw Error();
+            if (empty) {
+                const settings = c.extensionSettings.aiImageStudio;
+                const cleared = Array.isArray(settings.clearedGalleries) ? settings.clearedGalleries : [];
+                settings.clearedGalleries = [...new Set([...cleared, folder])];
+                c.saveSettingsDebounced();
+            }
+            const message = empty ? tr('图库已移除，已清理 {0} 张原图。', result.removed)
+                : tr('已清理 {0} 张，引用中 {1} 张，未确认 {2} 张。其余文件保留。',result.removed,result.shared,result.failed);
+            return { empty, message };
+        } catch {
+            return { empty:false, message:tr('已停止，确认清理 {0} 张。请重新核对图库和存档。', deleted.size) };
+        } finally {
+            if (deleted.size && valid()) {
+                const refs = manualRefs();
+                if (refs.some(x => deleted.has(x.reference?.path))) setManualRefs(refs.filter(x => !deleted.has(x.reference?.path)));
+            }
+            if (d.open) d.close();
+        }
+    };
+    deleting = true;
+    try {
+        cancel.onclick = () => d.close();
+        submit.onclick = event => {
+            if (event.isTrusted && !task && live()) task = run();
+        };
+        d.showModal();
+        await new Promise(resolve => d.onclose = resolve);
+        controller.abort();
+        return await task;
+    } finally {
+        deleting = false;
+        d.remove();
+    }
+}
+
 async function detach(row, id, index, whole) {
     if (deleting || reviewBusy() || isGenerating()) return toastr.info(tr('请等当前任务结束再删除。'));
     const same = currentChat(),

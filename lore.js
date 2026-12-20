@@ -227,7 +227,12 @@ export async function getVisualLore(ctx, message, mode, description, card = ctx.
         forPerson:name=>describeScene(ctx,card,mode,entries,sources,description,'',name,profiles) };
 }
 
-function describeScene(ctx, card, mode, entries, sources, description, focus, only = '', catalog = []) {
+function describeScene(ctx, card, mode, entries, sources, description, focus, only = '', catalog = [], omitOutfit = false) {
+    // Rebuild from the same sources without their explicit clothing fields only.
+    // Do not regex-strip story sentences, body details, gestures or the user's brief.
+    const originalDescription = description;
+    let unlockedAppearance;
+    const withoutOutfit = () => unlockedAppearance ??= describeScene(ctx,card,mode,entries,sources,originalDescription,focus,only,catalog,true);
     if (focus) description += '\n' + focus;
     const roots = sources.flatMap(x=>x.roots);
     const worlds = sources.flatMap(x=>x.world);
@@ -263,6 +268,7 @@ function describeScene(ctx, card, mode, entries, sources, description, focus, on
             const actor = roots.map(x=>Object.hasOwn(x,name) && x[name]).find(object) || actors.get(name) ||
                 (!only && name === names[0] && (field(roots[0],['主角','character','角色']) || roots[0])) || {};
             const now = features(actor);
+            if (omitOutfit) delete now.outfit;
             hasLook ||= Object.values(now).some(Boolean);
             if (only) actorLook = unique(Object.values(now)).join(tr('，')).slice(0,260);
             const injury = first([actor],keys.injury);
@@ -288,6 +294,7 @@ function describeScene(ctx, card, mode, entries, sources, description, focus, on
                     if (!base.face && !base.hair && !base.eyes) base.face = proseFace(text.slice(0,5500));
                 }
             }
+            if (omitOutfit && base) base = { ...base, outfit:undefined };
             if (name === names[0]) {
                 // Stable appearance only: don't put the current gesture, injury or location on a model sheet.
                 const originalFigure = describeFigure({ ...cardFigure, ...bookFigure });
@@ -314,7 +321,7 @@ function describeScene(ctx, card, mode, entries, sources, description, focus, on
         location = room ? scalar(room[1]) : first([info],['环境','景观','位置','scenery','surroundings']);
     }
     const state = unique(dynamic).join(tr('，')).slice(0,340);
-    if (!state && !defaults.length && !location && !figures.length && !portrait?.features) return null;
-    return { getPortrait:() => portrait, getOriginal:() => original, hasLook, actorLook, environment:unique(dynamic.slice(0,3)).join(tr('，')), figures, label:state ? unique(sources.map(s=>s.label)).join(' · ') : '', dynamic:state,
+    if (!omitOutfit && !state && !defaults.length && !location && !figures.length && !portrait?.features) return null;
+    return { withoutOutfit:omitOutfit ? undefined : withoutOutfit, getPortrait:() => portrait, getOriginal:() => original, hasLook, actorLook, environment:unique(dynamic.slice(0,3)).join(tr('，')), figures, label:state ? unique(sources.map(s=>s.label)).join(' · ') : '', dynamic:state,
         features:defaults.join(tr('；')).slice(0,260), featureLabel:unique(contributors).join(' · '), location, place };
 }

@@ -18,6 +18,9 @@ import { describeFigure, figureFromText, figureLimit } from './body-details.js';
 import { previousImage, isPending, clearPending, referenceRequest } from './image-actions.js';
 import { studioPanel, referenceHints, portraitUpload } from './draw-settings.js';
 import { imagePanel, editMessages } from './redraw.js';
+import { outfitLine, outfitPanel } from './outfit.js';
+import { describe } from './vision.js';
+import { fixedPanel, editedTail, linkedInstruction } from './prompt-presets.js';
 
 // Keep the user-visible text separate from hidden message metadata and generated HTML.
 export function visualText(value) {
@@ -125,10 +128,10 @@ export function createImageDraft(ctx, mode, text, prefix, target, sourceAvatar) 
 
 // Keys here describe only the extension's own director payload. Recipes and input text keep their original representation.
 const directorLabels = {
-    绘图方案:'Image plan', 身材设定:'Body details', 行动者:'Actor', 草稿:'Draft', 参考资料:'Source material', 本幕剧情:'Scene context', 本次画面要求:'Image requirements',
+    联动预设:'Linked presets', 绘图方案:'Image plan', 身材设定:'Body details', 行动者:'Actor', 草稿:'Draft', 参考资料:'Source material', 本幕剧情:'Scene context', 本次画面要求:'Image requirements',
     前文:'Earlier turns', 本层:'Current turn', 本层类型:'Turn type', 本层画面:'Current visual', 用途:'Purpose', 取材规则:'Scope', 故事摘要:'Summary',
     画幅:'Aspect ratio', 镜头:'Camera', 人物:'Cast', 人物与视角:'Cast and POV', 可补全形象:'Appearance to infer', 参考图用途:'Reference use',
-    锁定参考面容:'Match reference face', 原图跟随剧情:'Follow original scene', 形象依据:'Appearance source', 仅指定人物:'Only listed people',
+    服饰依据:'Outfit references', 服饰描述:'Visible clothing', 锁定参考面容:'Match reference face', 原图跟随剧情:'Follow original scene', 形象依据:'Appearance source', 仅指定人物:'Only listed people',
     参考图数量:'Reference count', 参考来源:'Reference source', 资料来源:'Sources', 剧情楼层数:'Turns', 锁定服饰:'Match clothing', 跟随剧情:'Follow story',
     推进动作:'Chosen action', 姓名:'Name', 身份:'Role', 视点人物:'POV character', 参考图:'Reference', 锁定面容:'Match face', 锁定身材:'Match build',
     画风:'Style', 景别:'Framing', 视角:'Viewpoint', 主体:'Subject', 光影:'Lighting', 取景规则:'Framing rules',
@@ -140,19 +143,19 @@ function directorJSON(data) {
     } : null);
 }
 
-async function rewrite(ctx, draft, prompt, signal, direction, rethink) {
+async function rewrite(ctx, draft, prompt, signal, direction, rethink, linked) {
     if (ctx.mainApi !== 'openai' || !ctx.getChatCompletionModel() || ctx.onlineStatus === 'no_connection') throw Error(tr('请先连接聊天补全模型，或直接手动编辑。'));
     if (isGenerating()) throw Error(tr('请等角色回复结束后再提炼。'));
     const { 补充要求:brief, ...plan } = draft.editImage ? { 补充要求:prompt } : direction.plan;
     const settings = { ...ctx.chatCompletionSettings, stream_openai: false, function_calling: false, request_images: false,
-        enable_web_search: false, show_thoughts: false, n: 1, openai_max_tokens: brief?.length > 160 ? 1200 : 650, temp_openai: brief ? (rethink ? 0.45 : 0.3) : 0.55,
+        enable_web_search: false, show_thoughts: false, n: 1, openai_max_tokens: linked.length || brief?.length > 160 ? 1200 : 650, temp_openai: brief ? (rethink ? 0.45 : 0.3) : 0.55,
         top_p_openai: 0.9, bias_preset_selected: '', freq_pen_openai: 0, pres_pen_openai: 0 };
-    const messages = draft.editImage ? editMessages(prompt) : [
-        { role:'system', content:directorPrompt(direction.plan, intentRules[direction.kind], rethink, false) },
+    const messages = draft.editImage ? editMessages(prompt,linked) : [
+        { role:'system', content:[directorPrompt(direction.plan, intentRules[direction.kind], rethink, false), linked.length && linkedInstruction()].filter(Boolean).join('\n') },
         // Keep the authoritative brief last and outside the background materials.
         { role:'user', content:directorJSON({ 绘图方案:plan, 身材设定:direction.figure || undefined,
             行动者:plan.推进动作 ? draft.userName : undefined, 草稿:brief && cleanBrief(prompt) === brief ? '' : prompt,
-            参考资料:direction.context, 本幕剧情:direction.plot, 本次画面要求:brief }) },
+            参考资料:direction.context, 本幕剧情:direction.plot, 联动预设:linked.length ? linked : undefined, 本次画面要求:brief }) },
     ];
     const { generate_data: payload } = await createGenerationParameters(settings, ctx.getChatCompletionModel(settings), 'quiet', messages);
     for (const key of ['stop','logprobs','top_logprobs','tools','tool_choice']) delete payload[key];
@@ -196,6 +199,7 @@ export async function reviewImage(draft, signal) {
         </div>
         <label id="sr-mix-label" hidden><input id="sr-mix" type="checkbox"><span id="sr-mix-text"></span></label>
         <div id="sr-supplement"></div>
+        <details id="sr-fixed" hidden></details>
         <details id="sr-more"><summary>${tr('更多设置')}</summary>
         <div id="sr-direction"></div><div id="sr-output"></div>
         <small id="sr-style-note" hidden>${tr('未使用参考图，本次不限定画风。')}</small>
@@ -205,6 +209,7 @@ export async function reviewImage(draft, signal) {
             <label for="sr-figure"><input id="sr-figure" type="checkbox">${tr('锁定身材')}</label>
             <label><input id="sr-outfit" type="checkbox">${tr('锁定服饰')}</label>
         </div>
+        <div id="sr-outfit-box" hidden></div>
         <div id="sr-manage" hidden><button id="sr-pin" type="button" hidden>${tr('存为角色专属图')}</button><button id="sr-forget" type="button" hidden>${tr('移除专属图')}</button></div>
         <details id="sr-figure-box" hidden><summary>${tr('核对身材设定')} <span id="sr-figure-source"></span></summary>
             <textarea id="sr-figure-text" rows="2" maxlength="${figureLimit}" aria-label="${tr('本次身材设定')}" placeholder="${tr('可补充身高、体型和身材比例；没有设定时留空即可')}"></textarea>
@@ -250,6 +255,8 @@ export async function reviewImage(draft, signal) {
         return url;
     }
     const studio = studioPanel(dialog, defaults, draft, () => update());
+    const fixed = imageAction === 'repeat' ? null : fixedPanel(el('fixed'), ctx, draft.valid, () => update());
+    el('fixed').hidden = !fixed;
     // A redraw starts with its own output image. A previous recipe describes
     // its inputs, not the picture the user has just selected to work on.
     const options = studio.options, last = imageAction ? draft.sourceImage : previousImage(ctx, draft);
@@ -269,6 +276,7 @@ export async function reviewImage(draft, signal) {
     omitted = direction?.omitCover || false;
     const hasImage = () => Boolean(local || cover.checked || job.refs.length);
     const people = () => !picker?.autoEmpty && direction.subject !== 'empty' && !(draft.mode === 'BACKGROUND' && direction.subject === 'auto');
+    const outfitRequested = () => !imageAction && el('outfit').checked && hasImage() && people();
     const many = () => Boolean(picker?.multiple);
     const named = () => Boolean(solo() || many());
     const keep = () => intent.kind === 'keep';
@@ -281,7 +289,8 @@ export async function reviewImage(draft, signal) {
     const activeLore = () => {
         if (free()) return null;
         if (named()) return picker.data;
-        const data = (intent.kind === 'advance' && focusedLore) || lore;
+        const raw = (intent.kind === 'advance' && focusedLore) || lore;
+        const data = outfitRequested() && raw?.withoutOutfit ? raw.withoutOutfit() : raw;
         if (keep() && !follow() && (!picker || picker.snapshot().basis === 'auto')) return null;
         if (picker?.unnamedPortrait) return null;
         if (picker?.basis === 'card') return data?.getOriginal?.() || data?.getPortrait?.();
@@ -354,18 +363,23 @@ export async function reviewImage(draft, signal) {
         const only = fromAI ? framing.compact : framing.text;
         const attached = job.appendLocal && tr('图{0}为{1}{2}', job.appendLocal, refName(choice), draft.editImage?tr('，修改以此图为底图，手动图仅作人物参考'):'');
         const notes = (!free() || refined) && !briefInBody() && studio.notes ? (edit ? tr('以底图为准，保留未指定部分，按要求修改：') : repeat ? tr('本次重绘要求（与旧描述冲突时以此为准）：') : tr('画面要求：')) + studio.notes : '';
-        const parts = [direction.line(hasImage(), named(), field.value), only, attached, lock, build, story, next, notes]
+        const parts = [direction.line(hasImage(), named(), field.value), only, attached, lock, outfitLine(wardrobe.rows()), build, story, next, notes]
             .filter(part => part && !field.value.includes(part));
         return parts.length ? detailLabel + parts.join(tr('；')) : '';
     };
-    const framingPlan = () => composition(direction,picker,hasImage(),people(),el('face').checked,figureLock.checked);
+    const framingPlan = () => composition(direction,picker,hasImage(),people(),el('face').checked,figureLock.checked,outfitRequested());
     // The visible textarea is authoritative. Assemble once on entry, never on
     // input, reference preview completion, timer ticks or paid submission.
-    let suffix = '', manualFinal = null, priorFinal = null;
-    const prose = () => reviewing && suffix && field.value.endsWith(suffix) ? field.value.slice(0, -suffix.length) : field.value;
+    let suffix = '', tail = '', initialFinal = '', manualFinal = null, priorFinal = null;
+    const mainText = () => reviewing && tail ? field.value.slice(0, -tail.length) : field.value;
+    const prose = () => {
+        const main = mainText();
+        return reviewing && suffix && main.endsWith(suffix) ? main.slice(0, -suffix.length) : main;
+    };
     function showFinal() {
+        const literal = fixed.value();
         if (manualFinal && manualFinal.key === signature() && manualFinal.body === field.value) {
-            field.value = manualFinal.full;
+            field.value = manualFinal.main;
             suffix = manualFinal.suffix;
         } else {
             manualFinal = null;
@@ -373,11 +387,21 @@ export async function reviewImage(draft, signal) {
             suffix = detail && field.value.trim() ? '\n' + detail : '';
             field.value = field.value.trim() + suffix;
         }
+        // Only linked selections invalidate an AI draft. Literal blocks stay editable.
+        tail = manualFinal?.literal === literal ? manualFinal.tail : (literal && field.value ? '\n\n' : '') + literal;
+        field.value += tail;
+        initialFinal = field.value;
         field.scrollTop = 0;
     }
     let accepted = null, priorSignature = null, refRevision = 0;
     let resultInfo = null, priorInfo = null, reviewing = false, payReady = false, reviewTimer;
-    const signature = () => JSON.stringify([intent.key,action(),direction.snapshot(),picker?.snapshot(),lastMode,job.appendLocal,refRevision,options,studio.notes,el('face').checked,figureEnabled(),figure(),el('outfit').checked,follow()]);
+    const signature = () => JSON.stringify([intent.key,action(),direction.snapshot(),picker?.snapshot(),lastMode,job.appendLocal,refRevision,options,studio.notes,el('face').checked,figureEnabled(),figure(),wardrobe.rows(),follow(),fixed.linked()]);
+    const linkChanged = () => accepted !== null && (resultInfo?.linked ?? '[]') !== JSON.stringify(fixed.linked());
+    function draftInput() {
+        if (linkChanged()) return autoBody ?? '';
+        if (accepted !== null && accepted !== signature() && refined && autoBody) return autoBody;
+        return prose();
+    }
     function plan() {
         const f = framingPlan(), data = activeLore();
         const info = people() ? [data?.featureLabel,data?.label,figure() && el('figure-source').textContent.replace(/^· /,'')] : [data?.environment && data?.label];
@@ -385,7 +409,7 @@ export async function reviewImage(draft, signal) {
         for (const m of f.members) if (!m.参考图 || m.参考图===tr('未绑定')) {
             if (!figure() || !figure().includes(m.姓名)) m.锁定身材=false;
         }
-        const source = entry();
+        const source = entry(), outfits = wardrobe.rows();
         return { 用途:kindTitle(), 取材规则:source?.rule, 故事摘要:source?.summary && follow() && draft.summary ? draft.summary : undefined,
             画幅:studio.framing, 镜头:f.camera, 人物:f.members, 人物与视角:f.text,
             可补全形象:missing, 参考图用途:job.appendLocal ? tr('图{0}为{1}', job.appendLocal, refName(choice)) : undefined,
@@ -395,7 +419,7 @@ export async function reviewImage(draft, signal) {
             参考图数量:job.appendLocal || job.refs.length || Number(hasImage()), 参考来源:refName(lastMode) + (job.appendLocal ? ' + '+refName(choice) : ''),
             资料来源:[...new Set(info.filter(Boolean).flatMap(s=>s.split(' · ')))].join(' · '),
             剧情楼层数:draft.mode==='RAW_LAST' ? Number(!!draft.original) : follow() ? draft.excerpts.length : 0,
-            锁定服饰:hasImage() && people() && el('outfit').checked, 跟随剧情:follow(),
+            锁定服饰:!!outfits.length, 服饰依据:outfits.length ? outfits : undefined, 跟随剧情:follow(),
             推进动作:action() || undefined, 补充要求:studio.notes || undefined };
     }
     const { provider, model } = draft.target.request;
@@ -411,7 +435,7 @@ export async function reviewImage(draft, signal) {
         else if (previewing) showFinal();
         else if (reviewing) {
             field.value = prose();
-            suffix = '';
+            suffix = tail = '';
         }
         reviewing=previewing;
         payReady=false;
@@ -423,18 +447,27 @@ export async function reviewImage(draft, signal) {
         update();
     }
     const refCount = () => job.appendLocal || job.refs.length || Number(hasImage());
+    const wardrobe = imageAction ? null : outfitPanel(el('outfit-box'), () => {
+        const images = job.refs.map(file => file.reference || file);
+        if (job.reference) images.push(job.reference);
+        else if (job.cover) images.push({ ...job.cover, kind:'cover' });
+        return { count:outfitRequested() ? refCount() : 0, members:picker?.members || [], images, scope:free(), revision:refRevision };
+    }, (image, same) => describe(image, () => same() && dialog.open && draft.valid(), true), () => update());
     const update = () => {
         const busy = Boolean(editing || saving);
         const count = refCount(), tooMany = count > draft.target.maxRefs;
         const localInfo = draft.target.local && !tooMany && localNotice(draft.target, count, imageAction && job.appendLocal ? count - 1 : 0, imageAction);
-        const waiting = tooMany || Boolean(localInfo?.error) || ((cover.checked || job.appendLocal && choice==='cover') && !job.cover) || (local && !job.reference);
+        const missingOutfit = outfitRequested() && !wardrobe.rows().length;
+        const waiting = missingOutfit || tooMany || Boolean(localInfo?.error) || ((cover.checked || job.appendLocal && choice==='cover') && !job.cover) || (local && !job.reference);
         const usesImage = hasImage();
-        const modelNote = tooMany && provider === 'webui' ? tr('请在模型设置中为每张附加图配置一个 ControlNet 单元。') :
+        const modelNote = missingOutfit ? tr('锁定服饰需要对应图号。请先为人物绑定参考图，或取消锁定服饰。') :
+            tooMany && provider === 'webui' ? tr('请在模型设置中为每张附加图配置一个 ControlNet 单元。') :
             tooMany && provider === 'comfy' ? tr('没有匹配 {0} 张图的工作流。请调整数量或导入对应工作流。', count) :
             tooMany ? tr('当前模型最多支持 {0} 张参考图，请减少后再提交。', draft.target.maxRefs) :
             draft.target.publicRefs && usesImage ? tr('需上传参考图至 APIMart 公开链接（3 天），可能另计费。') : localInfo?.error || draft.target.costNote;
         const baseWarning = modelNote + (edit && job.refs.length && !job.appendLocal ? tr('本次所选图片替代原图，不会提交旧底图。') : '');
         studio.busy(busy);
+        fixed?.busy(busy);
         for (const control of [cover, source, mix, el('gallery'), el('pick'), el('clear'), el('face'), el('outfit'), el('forget')]) control.disabled = busy;
         el('pin').disabled = busy || waiting;
         if (imageAction) {
@@ -444,6 +477,7 @@ export async function reviewImage(draft, signal) {
             return;
         }
         if (autoBody !== undefined) syncFigure();
+        wardrobe.update(busy, waiting);
         el('config').hidden=reviewing;
         el('preview').hidden=!reviewing;
         el('audit').hidden=!reviewing;
@@ -459,6 +493,11 @@ export async function reviewImage(draft, signal) {
         const currentPlan = plan();
         el('plan-text').textContent = describePlan(currentPlan);
         const stale = accepted !== null && accepted !== signature();
+        const linked = fixed.linked().length > 0;
+        const changedLink = linkChanged();
+        el('stale').querySelector('small').textContent = changedLink ? tr('联动预设已变更。请重新构思，避免沿用旧预设。') : tr('设置已改变，建议重新构思。也可保留原文，核对新设置后再生成。');
+        el('keep').hidden = changedLink && linked;
+        el('keep').textContent = changedLink ? tr('使用原始草稿') : tr('保留现有提示词');
         el('start').hidden = reviewing || stale;
         el('summary').textContent = previewSummary(currentPlan, !stale && resultInfo);
         el('hint').textContent = reviewing ? reviewHint(currentPlan, resultInfo, picker?.otherPerson(stripBrief(prose(),studio.notes))) : '';
@@ -468,27 +507,28 @@ export async function reviewImage(draft, signal) {
         field.readOnly = busy;
         figureInput.readOnly = busy;
         figureLock.disabled = busy;
-        const aiInput = stale && refined && autoBody ? autoBody : prose();
+        const aiInput = draftInput();
         ai.disabled = !armed || busy || !picker || aiInput.length > 4800;
         ai.title = aiInput.length > 4800 ? tr('请先直接编辑提示词，缩短到 4800 字符以内') : tr('使用当前聊天模型构思一次');
         undo.disabled = !!editing || prior === null;
-        const hasText = !!withoutHint(prose()).trim();
+        const hasText = !!withoutHint(field.value).trim();
         pay.disabled = !reviewing || !payReady || !armed || busy || waiting || referenceError || !hasText || size > 32000 || !direction.valid() || !studio.valid;
         if (picker && !picker.valid) pay.disabled = ai.disabled = true;
         if (stale) pay.disabled = true;
         const conflict = !people() && Boolean(intent.kind === 'advance' || action());
         pay.disabled ||= !intent.valid || conflict;
-        const blocked = busy || !armed || !picker?.valid || !direction.valid() || !studio.valid || !intent.valid || conflict;
-        ai.disabled ||= blocked || waiting || referenceError || !(withoutHint(aiInput).trim() || studio.notes || action());
-        el('direct').disabled=blocked;
-        el('keep').disabled=blocked;
+        const blocked = busy || !armed || !picker?.valid || !direction.valid() || !studio.valid || !intent.valid || conflict || !fixed.valid;
+        ai.disabled ||= blocked || waiting || referenceError || !(withoutHint(aiInput).trim() || studio.notes || action() || linked);
+        el('direct').disabled=blocked || missingOutfit || (linked && !accepted);
+        el('keep').disabled=blocked || missingOutfit || (changedLink && linked);
+        if (!fixed.valid || (linked && !accepted)) pay.disabled = true;
         if (conflict) el('status').textContent = tr('推进动作需要人物，请在出场人物中取消纯环境。');
         else if (el('status').textContent.startsWith(tr('推进动作需要'))) el('status').textContent = '';
         el('rethink').disabled = el('redo').disabled = ai.disabled;
         undo.disabled ||= busy;
         const reason = aiInput.length>4800 ? ai.title : !intent.valid ? tr('请先选择或填写一条行动。') : '';
         const charge = draft.target.local ? localInfo?.notice || '' : reviewing ? tr('框内全文将原样发给所选服务商，生成 1 张{0}。重新构思按文字计费。', usesImage ? tr('，参考图另计费') : '') : tr('先预览，确认后才付费生图。仅 AI 构思或优化另收文字费用。');
-        el('notice').textContent = modelNote + reason + charge;
+        el('notice').textContent = modelNote + reason + charge + (linked ? tr('联动预设将发给文字 AI，可能计费。请核对成稿。') : '');
     };
     let lastMultiple = false, resetSource = false;
     function refreshFocus(changed) {
@@ -522,10 +562,11 @@ export async function reviewImage(draft, signal) {
     const note = el('notes'), noteLabel = el('supplement').querySelector('label');
     const defaultLabel = noteLabel.textContent, defaultPlaceholder = note.placeholder;
     function switchCustom(wasFree) {
-        panels.set(wasFree, { notes:note.value, choice, mix:mix.checked, face:el('face').checked,
+        panels.set(wasFree, { notes:note.value, fixed:fixed.snapshot(), choice, mix:mix.checked, face:el('face').checked,
             outfit:el('outfit').checked, figure:figureLock.checked, revision:refRevision });
         const saved = panels.get(free());
         note.value = saved?.notes ?? '';
+        fixed.load(saved?.fixed,false);
         noteLabel.textContent = free() ? tr('想画什么？') : defaultLabel;
         note.placeholder = free() ? tr('自由描述画面，不带入剧情。例如：一座浮在云海上的玻璃花房。') : defaultPlaceholder;
         choice = saved?.choice ?? (explicit ? 'image' : draft.cover ? 'cover' : 'none');
@@ -801,7 +842,8 @@ export async function reviewImage(draft, signal) {
         source.onchange = () => { choice = source.value; referenceError = false; syncRefs(); };
         cover.onchange = () => { choice = cover.checked ? 'cover' : 'none'; referenceError = false; syncRefs(); };
         el('face').onchange = update;
-        figureLock.onchange = el('outfit').onchange = update;
+        figureLock.onchange = update;
+        el('outfit').onchange = () => { syncText(); update(); };
         figureInput.oninput = () => {
             edits.set(figureScope, figureInput.value);
             el('figure-source').textContent = tr('· 手动');
@@ -830,10 +872,12 @@ export async function reviewImage(draft, signal) {
         };
         if (!imageAction) el('action-text').onchange = () => { focusAction(); syncText(); update(); };
         field.oninput = () => {
-            manualFinal = { key:signature(), full:field.value, body:prose(), suffix };
+            tail = editedTail(initialFinal, field.value, tail);
+            initialFinal = field.value;
+            manualFinal = { key:signature(), main:mainText(), body:prose(), suffix, tail, literal:fixed.value() };
             refined = false;
             if (resultInfo) { resultInfo.shot=''; resultInfo.pinned = resultInfo.covered = false; }
-            if (field.value.length > 4800) el('status').textContent = tr('草稿超过 4800 字符，缩短后可用 AI 提炼。');
+            if (prose().length > 4800) el('status').textContent = tr('草稿超过 4800 字符，缩短后可用 AI 提炼。');
             else if (el('status').textContent.startsWith(tr('草稿超过'))) el('status').textContent = '';
             update();
         };
@@ -848,11 +892,28 @@ export async function reviewImage(draft, signal) {
             manualFinal = priorFinal;
             priorFinal = null;
             refined = Boolean(resultInfo && !manualFinal);
+            if (linkChanged() || (fixed.linked().length && !accepted)) {
+                suffix = tail = '';
+                page(false);
+                return;
+            }
             showFinal();
             el('status').textContent = '';
             update();
         };
-        el('keep').onclick = () => { accepted = signature(); resultInfo = null; el('status').textContent = tr('已保留正文，请核对最终提示词。'); page(true); };
+        el('keep').onclick = () => {
+            if (el('keep').disabled) return;
+            if (linkChanged()) {
+                field.value = autoBody || studio.notes;
+                accepted = resultInfo = prior = manualFinal = null;
+                refined = false;
+            } else {
+                accepted = signature();
+                resultInfo = fixed.linked().length ? { linked:JSON.stringify(fixed.linked()) } : null;
+            }
+            el('status').textContent = tr('已保留正文，请核对最终提示词。');
+            page(true);
+        };
         el('direct').onclick = () => {
             if (!field.value.trim() && studio.notes) field.value=studio.notes;
             page(true);
@@ -905,11 +966,12 @@ export async function reviewImage(draft, signal) {
             el('status').textContent = edit ? tr('正在优化修改要求，尚未提交生图…') : tr('正在构思画面，尚未提交生图…');
             update();
             try {
+                const linked = fixed.linked();
                 if (edit) {
-                    const result = await rewrite(SillyTavern.getContext(), draft, note.value.trim(), controller.signal, null, false);
+                    const result = await rewrite(SillyTavern.getContext(), draft, note.value.trim(), controller.signal, null, false, linked);
                     if (!dialog.open || !draft.valid()) return close();
                     if (controller.signal.aborted || !result) throw Error();
-                    field.value = result.text;
+                    updateImage.setRefined(result.text);
                     el('status').textContent = '';
                     page(true);
                     return;
@@ -918,7 +980,7 @@ export async function reviewImage(draft, signal) {
                 // Rebuild from selected sources on explicit retry; never discard hand edits.
                 const stale = accepted !== null && accepted !== signature();
                 const body = prose();
-                const inputText = stale && refined && autoBody ? autoBody : stripBrief(body,resultInfo?.brief);
+                const inputText = stripBrief(draftInput(),resultInfo?.brief);
                 const requested = signature();
                 const requestPlan = plan();
                 // In custom mode a direct manual rewrite replaces, rather than supplements, the initial idea.
@@ -931,7 +993,7 @@ export async function reviewImage(draft, signal) {
                 const omitAuto = plot && !keep() && inputText === autoBody && (plot.本层 || plot.本层画面);
                 const result = await rewrite(SillyTavern.getContext(), draft, omitAuto ? '' : inputText.trim(), controller.signal, {
                     kind: !people() ? 'empty' : intent.kind, context: aiContext(), plot, plan:requestPlan, figure:figure(),
-                }, event.currentTarget === el('rethink'));
+                }, event.currentTarget === el('rethink'), linked);
                 if (!dialog.open || !draft.valid()) return close();
                 if (controller.signal.aborted || !result) throw Error();
                 prior = body;
@@ -941,7 +1003,7 @@ export async function reviewImage(draft, signal) {
                 priorInfo = resultInfo;
                 const brief = requestPlan.补充要求;
                 const reviewed = keepBrief(withoutHint(result.text), brief, edit);
-                resultInfo = { shot:result.shot, imagined:result.imagined, brief, pinned:!!reviewed.pinned, covered:reviewed.covered };
+                resultInfo = { shot:result.shot, imagined:result.imagined, brief, pinned:!!reviewed.pinned, covered:reviewed.covered, linked:JSON.stringify(linked) };
                 refined = true;
                 accepted = requested;
                 field.value = reviewed.text;
@@ -957,7 +1019,7 @@ export async function reviewImage(draft, signal) {
         signal.addEventListener('abort', close, { once: true });
         ctx.eventSource.on(ctx.eventTypes.CHAT_CHANGED, changed);
         document.body.append(dialog);
-        if (imageAction) updateImage = imagePanel(el, draft, studio, page, update);
+        if (imageAction) updateImage = imagePanel(el, draft, studio, page, update, fixed);
         syncRefs();
         if (imageAction === 'repeat') page(true);
         if (!imageAction && !withoutHint(field.value).trim()) el('status').textContent = tr('本层没有可提取的画面，请直接填写想画的内容。');

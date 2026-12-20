@@ -8,7 +8,7 @@ import { chooseGallery, galleryFolder, setManualRefs } from './gallery-picker.js
 import { imageDraft } from './redraw.js';
 import { recipeOf, recipeFields, standaloneFields, isIllustrationOnly } from './messages.js';
 import { describe } from './vision.js';
-import { guardDeletion, manage } from './library.js';
+import { guardDeletion, manage, removeGallery, deletionBusy } from './library.js';
 import { context, currentChat, config, modal, uid, warn } from './ui.js';
 import { modelSettings, modelTarget, routes } from './models.js';
 import { LocalError } from './local-images.js';
@@ -29,7 +29,7 @@ const defaults = {
 const clearRefs = () => setManualRefs([]);
 let pending = false;
 async function draw({ mode = 'MESSAGE', message, item, action, valid, text = '' } = {}) {
-    if (pending || reviewBusy() || isGenerating()) return toastr.info(tr('请等当前任务结束。'));
+    if (pending || deletionBusy() || reviewBusy() || isGenerating()) return toastr.info(tr('请等当前任务结束。'));
     const c = context(),
         same = currentChat();
     if (!c.getCurrentChatId()) return toastr.info(tr('请先打开角色或群聊。'));
@@ -351,7 +351,7 @@ export function init() {
             } else if (action === 'upload') input.click();
             else if (action === 'library') {
                 panel.close();
-                await chooseGallery({ manage });
+                await chooseGallery({ manage, removeGallery });
             } else if (action === 'refs') {
                 const selected = await chooseGallery();
                 if (selected) setManualRefs(selected);

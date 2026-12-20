@@ -26,7 +26,9 @@ registerHooks({
 });
 const { english, tr, variants } = await import('../i18n.js');
 const { directorPrompt, directorResult } = await import('../director.js');
-const { editMessages, imageDraft } = await import('../redraw.js');
+const { editMessages, imageDraft, editPrompt } = await import('../redraw.js');
+const { outfitTargets, outfitLine } = await import('../outfit.js');
+const { presetParts, linkedInstruction } = await import('../prompt-presets.js');
 const { composition } = await import('../plan.js');
 const { briefDirection } = await import('../brief.js');
 const { sceneFromRepeat } = await import('../camera.js');
@@ -72,6 +74,10 @@ const card = { name:'Mara', description:'Height: 170 cm', data:{character_book:{
 const lore = await getVisualLore({chat:[message]},message,'MESSAGE',message.mes,card);
 assert(lore.dynamic.includes('Pier') && lore.dynamic.includes('Red scarf') && lore.features.includes('Amber'));
 assert(lore.figures[0].text.includes('171 cm'));
+const locked = lore.withoutOutfit();
+assert(!locked.dynamic.includes('Red scarf') && locked.dynamic.includes('Pier') && locked.features.includes('Amber'));
+assert.deepEqual(locked.figures,lore.figures);
+assert(lore.dynamic.includes('Red scarf') && lore.forPerson('Mara').withoutOutfit().dynamic.indexOf('Red scarf') < 0);
 // Preserve literal build descriptors, including similes and mixed clothing/skin clauses.
 const original = '修长，肩宽，皮肤晒成古铜色，穿着风衣仍看得出挺拔身姿，动作犹如水鸟，步伐轻盈';
 const longBuild = original.repeat(5);
@@ -94,6 +100,38 @@ assert(framed.compact.includes('Mara') && framed.compact.includes('1'));
 const plan = { 镜头:framed.camera, 人物:framed.members, 用途:'portrait' };
 const system = directorPrompt(plan, '', false, false);
 assert.equal(system.includes('[Shot]'), english);
+const rule = tr('服饰以外的形象沿用原始设定');
+const targets = outfitTargets([{name:'Mara',ref:2},{name:'Kai',ref:0},{name:'Rin',ref:1}],2);
+assert.deepEqual(targets,[{name:'Mara',ref:2},{name:'Rin',ref:1}]);
+assert.deepEqual(outfitTargets([],3,2),[{ref:2}]);
+assert.deepEqual(outfitTargets([person],0),[]);
+assert.deepEqual(outfitTargets([{name:'Mara',ref:0}],1),[]);
+const bindings = targets.map(x=>({姓名:x.name,参考图:x.ref,服饰描述:x.ref===1?'blue jacket':undefined}));
+const line = outfitLine(bindings);
+assert(line.includes('2 → Mara') && line.includes('1 → Rin') && line.includes('blue jacket') && !line.includes('Kai'));
+assert.equal(outfitLine([]),'');
+const lockedPlan = {...plan,服饰依据:bindings,锁定服饰:true,参考图数量:2,跟随剧情:true};
+for (const brief of ['', 'Change the sky']) {
+    const message = directorPrompt({...lockedPlan,补充要求:brief},rule,true,false);
+    assert(message.includes(english ? 'Never invent clothing' : '绝不猜测衣物'));
+    assert(!message.includes('服饰按形象依据选择'));
+}
+assert(!directorPrompt({...lockedPlan,参考图数量:0},rule,false,false).includes(english ? 'Never invent clothing' : '绝不猜测衣物'));
+assert.equal(editPrompt('Keep the pose','  Fixed $&\nLine two '),'Keep the pose\n\n  Fixed $&\nLine two ');
+assert.equal(editPrompt('', 'Fixed'), 'Fixed');
+assert.equal(editPrompt('Edit', ''), 'Edit');
+const selected = [{name:'Hidden label',text:'  Tones $& '},{text:'  '},{text:'Silver trim\nBlue sash.'}];
+const raw = presetParts(selected,false), blend = presetParts(selected,true);
+assert.deepEqual(raw,{literal:'  Tones $& \n\nSilver trim\nBlue sash.',linked:[]});
+assert.deepEqual(blend,{literal:'',linked:['  Tones $& ','Silver trim\nBlue sash.']});
+assert.deepEqual(editMessages('Move left',raw.linked),editMessages('Move left'));
+for (const request of ['Move left','']) {
+    const messages = editMessages(request,blend.linked);
+    assert(messages[0].content.includes(linkedInstruction()));
+    assert.deepEqual(JSON.parse(messages[1].content),{[tr('联动预设')]:blend.linked,[tr('修改要求')]:request});
+    assert(!JSON.stringify(messages).includes('Hidden label'));
+    assert.equal(editPrompt('Refined',blend.literal),'Refined');
+}
 const parsed = directorResult('[Shot] ' + 'long shot '.repeat(20) + '\n[Inferred] None\nPrompt: Mara');
 assert(parsed.shot && !parsed.imagined && parsed.text === 'Mara');
 assert.equal(directorResult('【取景】面部\n【补全】发型\n正文').imagined, '发型');

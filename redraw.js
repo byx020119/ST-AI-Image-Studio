@@ -1,5 +1,6 @@
 import { recipeOf } from './messages.js';
 import { tr } from './i18n.js';
+import { linkedInstruction } from './prompt-presets.js';
 // A saved illustration is not a new story scene. Only the attachment and
 // selected output/reference controls are relevant. Never load the cast or lore.
 export function imageDraft(ctx, message, item, action, valid) {
@@ -29,14 +30,25 @@ export function imageDraft(ctx, message, item, action, valid) {
 
 // Keep this request separate from directorPrompt: no image, previous prompt,
 // story, actor names, locks, options or hidden recipe are passed to the writer.
-export function editMessages(request) {
-    return [
+export function editMessages(request, linked = []) {
+    const messages = [
         { role:'system', content:tr('把用户的修改要求润色成一段可直接交给图像编辑模型的中文指令。只处理用户明确要求的改动，写清对象、动作、范围和目标效果，保留左右、数量、颜色、程度、否定和保持不变的要求。以底图为准，未提及的内容保持不变。你看不到底图，不猜测原图细节，不自创人物、场景、服饰、画风或镜头。简短要求就简短表达，不扩写成新画面。只输出编辑指令，不加标题、解释或其他内容。') },
         { role:'user', content:request },
     ];
+    if (linked.length) {
+        messages[0].content += '\n' + linkedInstruction();
+        messages[1].content = JSON.stringify({[tr('联动预设')]:linked, [tr('修改要求')]:request});
+    }
+    return messages;
 }
 
-export function imagePanel(el, draft, studio, page, change) {
+// Combine only on entry to the edit preview or an explicit restore. Never
+// re-apply a preset on textarea input, timer ticks or final submission.
+export function editPrompt(instruction, literal) {
+    return [instruction, literal].filter(Boolean).join('\n\n');
+}
+
+export function imagePanel(el, draft, studio, page, change, fixed) {
     const edit = draft.imageAction === 'edit';
     const field = el('text'), notes = el('notes'), restore = el('undo');
     const ai = el('ai'), direct = el('direct'), rethink = el('rethink');
@@ -57,8 +69,9 @@ export function imagePanel(el, draft, studio, page, change) {
         field.value = draft.prompt;
         el('preview').after(el('more'));
     }
-    restore.textContent = edit ? tr('还原要求') : tr('恢复原提示词');
-    const original = () => edit ? notes.value.trim() : draft.prompt;
+    let optimized = '';
+    const integrating = () => edit && fixed.linked().length > 0;
+    const original = () => !edit ? draft.prompt : integrating() ? optimized : editPrompt(notes.value.trim(), fixed.value());
     restore.onclick = () => { field.value = original(); change(); };
     field.oninput = change;
     el('back').onclick = () => { el('status').textContent = ''; page(false); };
@@ -68,7 +81,10 @@ export function imagePanel(el, draft, studio, page, change) {
         el('status').textContent = '';
         page(true);
     };
-    return function update({ reviewing, busy, ready, armed, waiting, usesImage, baseWarning, summary, localNotice }) {
+    function update({ reviewing, busy, ready, armed, waiting, usesImage, baseWarning, summary, localNotice }) {
+        const linked = integrating();
+        restore.textContent = !edit ? tr('恢复原提示词') : linked ? tr('还原优化稿') : tr('还原要求');
+        if (edit) el('history').textContent = linked ? tr('联动预设将与修改要求一同优化。原图保留，新图另存。') : tr('只优化你写的修改要求。原图保留，新图另存。');
         el('heading').textContent = edit ? (reviewing ? tr('确认修改') : tr('修改画面')) : tr('重新生成');
         el('config').hidden = edit && reviewing;
         el('preview').hidden = !reviewing;
@@ -80,11 +96,17 @@ export function imagePanel(el, draft, studio, page, change) {
         field.readOnly = busy;
         el('back').disabled = busy;
         restore.disabled = busy || field.value === original();
-        const blocked = busy || waiting || !studio.valid || (edit && !original());
-        direct.disabled = ai.disabled = rethink.disabled = !edit || !armed || blocked;
+        const blocked = busy || waiting || !studio.valid || (edit && (!fixed.valid || (!linked && !original())));
+        direct.disabled = !edit || !armed || blocked || linked;
+        ai.disabled = rethink.disabled = !edit || !armed || blocked || (!notes.value.trim() && !linked);
         el('confirm').disabled = !reviewing || !ready || !armed || blocked || !field.value.trim() || size > 32000;
-        el('notice').textContent = baseWarning + (draft.target.local ? localNotice : reviewing
+        el('notice').textContent = baseWarning + (linked ? localNotice + tr('联动预设将发给文字 AI，可能计费。请核对成稿。') : draft.target.local ? localNotice : reviewing
             ? tr('确认后按框内全文生成 1 张{0}。', usesImage ? tr('，参考图另计费') : tr('（文生图）')) + (edit ? tr('再次优化只使用原修改要求，另收文字费用。') : tr('不调用文字 AI。'))
             : tr('AI 优化仅发送修改要求，按文字计费；直接修改不调用文字 AI。确认后才付费生图。'));
+    }
+    update.setRefined = text => {
+        optimized = text;
+        field.value = editPrompt(text, fixed.value());
     };
+    return update;
 }

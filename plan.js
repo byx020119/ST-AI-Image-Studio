@@ -16,7 +16,7 @@ export function planPanel(el) {
         <div id="sr-stale" hidden><small>${tr('设置已改变，建议重新构思。也可保留原文，核对新设置后再生成。')}</small><div class="sr-mini"><button type="button" id="sr-redo">${tr('重新构思')}</button><button type="button" id="sr-keep">${tr('保留现有提示词')}</button></div></div>`;
 }
 
-export function composition(direction, picker, hasImage, people, globalFace, globalFigure) {
+export function composition(direction, picker, hasImage, people, globalFace, globalFigure, outfit = false) {
     const camera = direction.describe(hasImage),
         members = people ? picker?.members || [] : [];
     const names = members.map((m) => m.name);
@@ -72,7 +72,7 @@ export function composition(direction, picker, hasImage, people, globalFace, glo
     }
     if (people && camera.视角 === tr('第三人称') && members.length > 1) parts.push(tr('以画外旁观者的视角同时交代各方站位和互动'));
     if (people && camera.视角 === tr('背面')) parts.push(tr('镜头只见人物背影，不转身露出正脸'));
-    if (people && picker?.basis === 'card') parts.push(tr('人物形象沿用原始设定，不随当下剧情更换衣饰外貌'));
+    if (people && picker?.basis === 'card') parts.push(outfit ? tr('服饰以外的形象沿用原始设定') : tr('人物形象沿用原始设定，不随当下剧情更换衣饰外貌'));
     if (people && picker?.basis === 'ref' && hasImage) constrain(tr('有绑定的外貌和衣饰以对应参考图为准，未绑定的人物独立设计'));
     if (people && picker?.custom) constrain(tr('本次自定义人物形象：') + picker.custom);
     return {
@@ -104,12 +104,13 @@ export function describePlan(plan) {
                 `${m.姓名}${m.视点人物 ? tr('（观察者）') : ''} · ${Number.isInteger(m.参考图) ? tr('图') + m.参考图 : tr('未绑定')}${m.锁定面容 ? tr(' · 锁脸') : ''}${m.锁定身材 ? tr(' · 锁身材') : ''}`,
         ),
         tr('参考图：') + plan.参考图数量 + tr(' 张 · ') + plan.参考来源,
+        plan.服饰依据?.length && tr('锁定服饰') + ' · ' + plan.服饰依据.map(row => [tr('参考图{0}', row.参考图), row.姓名, row.服饰描述].filter(Boolean).join(' · ')).join(tr('；')),
         tr('上下文：') + (plan.剧情楼层数 ? tr('截至本层 ') + plan.剧情楼层数 + tr(' 条可用消息') : tr('不读取历史剧情')),
         plan.资料来源 && tr('资料：') + plan.资料来源,
         plan.可补全形象?.length && tr('形象可补全：') + plan.可补全形象.join(tr('、')),
         plan.推进动作 && tr('预演：') + plan.推进动作,
         plan.补充要求 && tr('要求：') + plan.补充要求,
-        tr('提炼只读文字和图号；确认生图后才提交参考图片。'),
+        tr('构思只读文字和图号。识图与生图分别确认，才会向对应模型发送图片。'),
     ]
         .filter(Boolean)
         .join('\n');

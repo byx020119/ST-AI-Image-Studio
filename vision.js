@@ -3,12 +3,17 @@ import { createThumbnail, getBase64Async } from '/scripts/utils.js';
 import { context, config, imageUrl, modal, currentChat, warn } from './ui.js';
 import { modelTarget } from './models.js';
 import { recognize } from './browser-service.js';
+import { referenceVisionImage } from './browser-media.js';
 
 let reading = false;
-export async function describe(input, valid = () => true) {
+export async function describe(input, valid = () => true, outfit = false) {
     if (reading) return;
     let target;
-    try { target = modelTarget('vision'); } catch (error) { return warn(error); }
+    try {
+        target = modelTarget('vision');
+    } catch (error) {
+        return warn(error);
+    }
     reading = true;
     const same = currentChat(),
         live = () => same() && valid();
@@ -34,18 +39,28 @@ export async function describe(input, valid = () => true) {
             { once: true },
         ),
     );
-    question.value = config().question;
+    let adopted;
+    question.value = outfit
+        ? tr(
+              '只描述图中实际可见的服饰和配饰：款式、层次、颜色、图案、材质和位置。多人时按画面位置区分。不猜测看不见的部分，不描写身体、面容或背景。用简短中文，不超过 200 字。',
+          )
+        : config().question;
+    if (outfit) btn('draft').textContent = tr('采用服饰描述');
     box.showModal();
     try {
-        let file = input?.blob ?? input;
-        if (!(file instanceof Blob)) {
-            const response = await fetch(imageUrl(input.url), { signal: controller.signal, redirect: 'error', cache: 'no-store' });
-            if (!response.ok) throw Error(tr('原图读取失败'));
-            file = await response.blob();
+        let image;
+        if (outfit) image = await referenceVisionImage(input, controller.signal);
+        else {
+            let file = input?.blob ?? input;
+            if (!(file instanceof Blob)) {
+                const response = await fetch(imageUrl(input.url), { signal: controller.signal, redirect: 'error', cache: 'no-store' });
+                if (!response.ok) throw Error(tr('原图读取失败'));
+                file = await response.blob();
+            }
+            if (file.size > 16 * 1024 * 1024 || !/^image\/(jpeg|png|webp|gif)$/i.test(file.type))
+                throw Error(tr('请选择 16 MiB 以内的 JPEG、PNG、WebP 或 GIF。'));
+            image = await createThumbnail(await getBase64Async(file), 1920, 1920, 'image/jpeg');
         }
-        if (file.size > 16 * 1024 * 1024 || !/^image\/(jpeg|png|webp|gif)$/i.test(file.type))
-            throw Error(tr('请选择 16 MiB 以内的 JPEG、PNG、WebP 或 GIF。'));
-        const image = await createThumbnail(await getBase64Async(file), 1920, 1920, 'image/jpeg');
         if (!live() || !box.open) return;
         if (!image.startsWith('data:image/jpeg;base64,') || image.length > 12 * 1024 * 1024) throw Error(tr('图片过大或无法解码。'));
         photo.src = image;
@@ -65,8 +80,10 @@ export async function describe(input, valid = () => true) {
                 result.value = caption;
                 box.querySelector('section').hidden = false;
                 submit.parentElement.hidden = true;
-                btn('save').hidden = input?.source === 'generated' || !context().getCurrentChatId();
-                status.textContent = tr('已提交识图。可编辑，关闭不会改动聊天或原提示词。');
+                btn('save').hidden = outfit || input?.source === 'generated' || !context().getCurrentChatId();
+                status.textContent = outfit
+                    ? tr('请核对服饰描述。采用后用于本次构思和绘图，不写入聊天输入框。')
+                    : tr('已提交识图。可编辑，关闭不会改动聊天或原提示词。');
                 result.scrollIntoView({ block: 'nearest' });
             } catch (error) {
                 status.textContent = error.message + tr('。本次不自动重试，请先核对用量。');
@@ -83,13 +100,22 @@ export async function describe(input, valid = () => true) {
         };
         btn('draft').onclick = (e) => {
             if (!e.isTrusted || !live() || !result.value.trim()) return;
+            if (outfit) {
+                if (result.value.trim().length > 600) {
+                    status.textContent = tr('请将服饰描述缩短到 600 字符以内。');
+                    return;
+                }
+                adopted = result.value.trim();
+                return box.close();
+            }
             const input = document.getElementById('send_textarea');
             input.value += (input.value ? '\n' : '') + result.value;
             input.dispatchEvent(new Event('input', { bubbles: true }));
             box.close();
         };
         btn('save').onclick = async (e) => {
-            if (!e.isTrusted || !live() || !result.value.trim() || !context().getCurrentChatId() || input?.source === 'generated') return;
+            if (outfit || !e.isTrusted || !live() || !result.value.trim() || !context().getCurrentChatId() || input?.source === 'generated')
+                return;
             if (!confirm(tr('将这段描述作为独立文字写入聊天？不会自动回复。')) || !live()) return;
             btn('save').disabled = true;
             const c = context(),
@@ -108,6 +134,7 @@ export async function describe(input, valid = () => true) {
         };
         await done;
         clearTimeout(timer);
+        return adopted;
     } catch (err) {
         if (box.open) warn(err);
     } finally {

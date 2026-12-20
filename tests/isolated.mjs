@@ -12,7 +12,9 @@ const stub = new Map([
     ],
     [
         './browser-media.js',
-        `export const preview=async()=>true,host=(path,body)=>globalThis.native(path,body),references=async job=>job.images,asBlob=s=>new Blob([Buffer.from(s.split(',')[1],'base64')],{type:'image/jpeg'})`,
+        `export const preview=async()=>true,host=(path,body)=>globalThis.native(path,body),references=async job=>job.images,
+        folderFiles=async folder=>globalThis.files(folder),galleryDigest=async ref=>globalThis.digest(ref),
+        asBlob=s=>new Blob([Buffer.from(s.split(',')[1],'base64')],{type:'image/jpeg'})`,
     ],
 ]);
 registerHooks({
@@ -38,7 +40,8 @@ let file = null,
     fail = false,
     interrupt = false;
 const calls = [];
-const routerBase = 'https://openrouter.ai/api/v1', routerKey = 'mock-router-only';
+const routerBase = 'https://openrouter.ai/api/v1',
+    routerKey = 'mock-router-only';
 let routerReply = () => Response.json({ data: [{ b64_json: '/9j/2Q==' }] });
 globalThis.native = (api, body) => {
     if (api === '/api/files/verify') return Response.json({ [path]: file !== null });
@@ -161,7 +164,7 @@ const { outputFields, maxReferences, requiresPublicRefs } = await import('../pro
 const router = { provider: 'openrouter', model: 'bytedance-seed/seedream-5-5' };
 const visionRoute = { ...router, model: 'openai/gpt-4.1-mini' };
 const routerJob = { ...job, ...router, options: { ratio: '9:16', tier: '1K' } };
-const submit = overrides => generate({ ...routerJob, ...overrides }, () => true, signal);
+const submit = (overrides) => generate({ ...routerJob, ...overrides }, () => true, signal);
 assert(!connectionState({ image: router }).image);
 await assert.rejects(submit({}), /保存生图密钥/);
 await changeCredential('vision', visionRoute, routerKey);
@@ -187,20 +190,33 @@ for (const model of Object.keys(routerImages)) {
         assert.equal((await submit({ model, images, options })).format, 'jpg');
         assert.equal(calls.length, before + 1);
         assert.deepEqual(calls.at(-1).body, {
-            model, prompt: job.prompt, n: 1, response_format: 'b64_json', provider: { allow_fallbacks: false }, aspect_ratio: '3:4',
+            model,
+            prompt: job.prompt,
+            n: 1,
+            response_format: 'b64_json',
+            provider: { allow_fallbacks: false },
+            aspect_ratio: '3:4',
             ...(gpt ? { quality: 'medium' } : { resolution: '2K' }),
-            ...(images.length ? { input_references: images.map(url => ({ type: 'image_url', image_url: { url } })) } : {}),
+            ...(images.length ? { input_references: images.map((url) => ({ type: 'image_url', image_url: { url } })) } : {}),
         });
     }
 }
 const beforeRouterRejections = calls.length;
 for (const invalid of [
-    { model: 'kling-v4-image' }, { model: 'openai/gpt-image-2' }, { options: { ratio: 'bad', tier: '1K' } },
-    { model: 'x-ai/grok-imagine-image-2.0' }, { images: Array(11).fill(image) }, { images: ['https://invalid.example/ref'] },
+    { model: 'kling-v4-image' },
+    { model: 'openai/gpt-image-2' },
+    { options: { ratio: 'bad', tier: '1K' } },
+    { model: 'x-ai/grok-imagine-image-2.0' },
+    { images: Array(11).fill(image) },
+    { images: ['https://invalid.example/ref'] },
     { model: 'google/gemini-nano-banana-3', options: { ratio: 'auto', tier: '1K' } },
-]) await assert.rejects(submit(invalid), /未提交/);
+])
+    await assert.rejects(submit(invalid), /未提交/);
 assert.equal(calls.length, beforeRouterRejections);
-for (const [bytes, format] of [[Buffer.from('89504e470d0a1a0a','hex'), 'png'], [Buffer.from('RIFF0000WEBPVP8 '), 'webp']]) {
+for (const [bytes, format] of [
+    [Buffer.from('89504e470d0a1a0a', 'hex'), 'png'],
+    [Buffer.from('RIFF0000WEBPVP8 '), 'webp'],
+]) {
     routerReply = () => Response.json({ data: [{ b64_json: bytes.toString('base64') }] });
     assert.equal((await submit({})).format, format);
 }
@@ -208,11 +224,19 @@ for (const [reply, reason] of [
     [() => Response.json({ data: [{ url: 'https://invalid.example/unexpected' }] }), /内嵌图片/],
     [() => Response.json({ error: { code: 402, message: routerKey } }), /余额不足/],
     [() => new Response(routerKey, { status: 429 }), /额度限制/],
-    [() => { throw new TypeError(routerKey); }, /跨域/],
+    [
+        () => {
+            throw new TypeError(routerKey);
+        },
+        /跨域/,
+    ],
 ]) {
     const before = calls.length;
     routerReply = reply;
-    await assert.rejects(submit({}), err => reason.test(err.message) && /未自动重试/.test(err.message) && !err.message.includes(routerKey));
+    await assert.rejects(
+        submit({}),
+        (err) => reason.test(err.message) && /未自动重试/.test(err.message) && !err.message.includes(routerKey),
+    );
     assert.equal(calls.length, before + 1);
 }
 await change(null, router);
@@ -296,3 +320,66 @@ assert.equal((await remove([item, item])).removed, 1);
 assert.deepEqual(deleted, [url]);
 assert.equal(events.length, 1);
 console.log('PASS sync deletion: shared swipe, group, invalid paths, incomplete read, 409, duplicate attachment, refresh event.');
+
+const folder = 'Old card';
+const rows = Array.from({ length: 12 }, (_, i) => ({ folder, path: `/user/images/${folder}/${i}.jpg` }));
+const names = rows.map((x) => x.path.split('/').at(-1));
+const batch = (changes = {}) => ({
+    kind: 'folder',
+    folder,
+    rows,
+    deleted: new Set(),
+    progress() {},
+    signal: new AbortController().signal,
+    ...changes,
+});
+const cleanup = (changes, valid = () => true) => removeUnused(ctx, [], valid, batch(changes));
+const native = globalThis.native;
+let archive = [{}, { swipe_info: [{ extra: { media: [{ url: encodeURI(rows[10].path) }] } }] }];
+globalThis.files = (name) => {
+    assert.equal(name, folder);
+    return names;
+};
+globalThis.digest = () => 'b'.repeat(64);
+globalThis.native = (api, body) => {
+    if (api === '/api/images/folders') return Response.json([folder, 'Other']);
+    if (api === '/api/chats/search') {
+        assert.equal(body.avatar_url, folder + '.png');
+        return Response.json([{ file_name: 'kept', message_count: 1 }]);
+    }
+    if (api === '/api/chats/get' && body.file_name === 'kept') return Response.json(archive);
+    return native(api, body);
+};
+deleted.length = 0;
+await assert.rejects(cleanup({ folder: null }));
+await assert.rejects(cleanup({ folder: '..' }));
+await assert.rejects(cleanup({ rows: rows.slice(0, 9) }));
+await assert.rejects(cleanup({ rows: [...rows.slice(1), { folder, path: '/user/images/Other/0.jpg' }] }));
+await assert.rejects(cleanup({ signal: AbortSignal.abort() }));
+await assert.rejects(cleanup({}, () => false));
+archive = [];
+await assert.rejects(cleanup());
+archive = [{}, { swipe_info: [{ extra: { media: [{ url: encodeURI(rows[10].path) }] } }] }];
+globalThis.digest = (ref) => (ref.digest ? 'c' : 'b').repeat(64);
+await assert.rejects(cleanup());
+assert.deepEqual(deleted, []);
+globalThis.digest = () => 'b'.repeat(64);
+ctx.getCurrentChatId = () => null;
+ctx.characterId = undefined;
+ctx.chatMetadata = { chat_backgrounds: [rows[11].path] };
+branch = { media: [{ url: rows[1].path }] };
+assert.deepEqual(await cleanup(), { removed: 9, shared: 3, failed: 0 });
+assert.deepEqual(
+    deleted,
+    rows.filter((_, i) => ![1, 10, 11].includes(i)).map((x) => x.path),
+);
+const { editedTail } = await import('../prompt-presets.js');
+const tail = '\n\nExact $&\n second line ';
+assert.equal(editedTail('a' + tail, 'prefix a' + tail, tail), tail);
+assert.equal(editedTail('a' + tail, 'a' + tail + '!', tail), tail + '!');
+assert.equal(editedTail('a' + tail, 'a', tail), '');
+assert.equal(editedTail('a' + tail, 'new', tail), '');
+assert.equal(editedTail(tail, 'fixed only', tail), 'fixed only');
+const several = tail + '\n\nsecond preset';
+assert.equal(editedTail('body' + several, 'body' + tail, several), tail);
+console.log('PASS folder scope, orphaned chat, group, metadata, digest changes, cancel, cross-page cleanup and fixed prompt edits.');

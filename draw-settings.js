@@ -87,7 +87,7 @@ export function referenceHints(el, useImage, cover, allowStory = true, allowStor
     if (!useImage) return '';
     const hints = [];
     if (!cover && el('face').checked) hints.push(tr('保持参考图中人物的面容、五官和发色一致'));
-    if (el('outfit').checked) hints.push(tr('服饰的款式、配色、纹理与配饰严格沿用参考图'));
+    // Clothing is handled by outfitLine with explicit image-to-person bindings.
     if (allowStory) hints.push(tr('动作、环境{0}随当前剧情变化', el('outfit').checked || !allowStoryOutfit ? '' : tr('和服装')));
     return hints.join(tr('；'));
 }

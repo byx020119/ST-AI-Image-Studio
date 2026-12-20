@@ -35,7 +35,7 @@ export function galleryLabel(item) {
     return item.time ? `${item.folder || tr('图库')} · ${date.getMonth()+1}/${date.getDate()}` : item.folder;
 }
 
-export async function chooseGallery({ draft, single = false, replace = false, manage, forVision = false } = {}) {
+export async function chooseGallery({ draft, single = false, replace = false, manage, removeGallery, forVision = false } = {}) {
     if (document.getElementById('sr-library')) return;
     const ctx = SillyTavern.getContext(), card = ctx.characters[ctx.characterId];
     const avatar = draft?.avatar ?? card?.avatar;
@@ -50,7 +50,7 @@ export async function chooseGallery({ draft, single = false, replace = false, ma
     dialog.setAttribute('aria-label',tr('从图库选择参考图'));
     dialog.innerHTML = `<header><strong>${tr('选择参考图')}</strong><button type="button" data-id="close" autofocus>${tr('取消')}</button></header>
         <select data-id="folder" aria-label="${tr('图库文件夹')}" disabled><option>${tr('正在读取图库…')}</option></select>
-        <small data-id="status" role="status"></small><div data-id="grid"></div>
+        <div data-id="info"><small data-id="status" role="status"></small><button type="button" data-id="remove-folder" hidden>${tr('删除图库')}</button></div><div data-id="grid"></div>
         <div data-id="pages" hidden><button type="button" data-id="prev">${tr('上一页')}</button><span></span><button type="button" data-id="next">${tr('下一页')}</button></div>
         <footer><button type="button" data-id="reset">${tr('清空选择')}</button><button type="button" data-id="use" disabled>${tr('使用所选图片')}</button></footer>`;
     const get = id => dialog.querySelector(`[data-id="${id}"]`);
@@ -78,15 +78,19 @@ export async function chooseGallery({ draft, single = false, replace = false, ma
         get('reset').disabled = !picks.size;
         use.textContent = picks.size ? tr('使用 {0} 张', picks.size) : tr('使用所选图片');
     };
-    async function show(target, index) {
+    async function show(target, index, report = '') {
         request?.abort();
         const controller = request = new AbortController();
         const timeout = setTimeout(()=>controller.abort(),35000);
         grid.replaceChildren();
+        const remove = get('remove-folder');
+        remove.hidden = true;
+        remove.onclick = null;
         get('pages').hidden = true;
         status.textContent = tr('正在读取缩略图…');
         try {
-            const data = await gallery({preferred, fallback, folder:target, page:index},controller.signal);
+            const cleared = ctx.extensionSettings.aiImageStudio?.clearedGalleries;
+            const data = await gallery({preferred, fallback, folder:target, page:index, cleared:Array.isArray(cleared) ? cleared : []},controller.signal);
             if (!dialog.open || controller !== request) return;
             if (!valid()) return close();
             if (!Array.isArray(data.items) || !Array.isArray(data.folders)) throw Error();
@@ -98,10 +102,23 @@ export async function chooseGallery({ draft, single = false, replace = false, ma
             folder.value = data.folder ?? '';
             folder.disabled = false;
             page = data.page;
+            if (manage && removeGallery && !forVision && data.folder && data.folders.includes(data.folder)) {
+                remove.hidden = false;
+                const same = () => dialog.open && controller === request && folder.value === data.folder && valid();
+                remove.onclick = async event => {
+                    if (!event.isTrusted || !same() || remove.disabled) return;
+                    remove.disabled = true;
+                    try {
+                        const result = await removeGallery(data.folder, data.rows, same);
+                        if (same() && result) await show(result.empty ? undefined : data.folder, result.empty ? 0 : page, result.message);
+                    } finally { remove.disabled = false; }
+                };
+            }
             status.textContent = data.total ? tr('共 {0} 张 · {1}{2}', data.total, single ? tr('单选') : tr('按点选顺序编号，最多 10 张'), replace ? tr(' · 将替换已选图') : '') : tr('暂无可用图片，可切换文件夹或上传。');
             if (!data.total && current && data.folder === current) status.textContent = tr('{0}暂无图片，可切换到「全部图片」查看其他图库。', scope);
             if (forVision && data.total) status.textContent = tr('共 {0} 张 · 点图预览，确认后才识图。', data.total);
             if (manage && data.total) status.textContent = tr('共 {0} 张 · 点开大图后可左右滑动切换', data.total);
+            if (report) status.textContent = report + ' ' + status.textContent;
             for (const [offset, item] of data.items.entries()) {
                 const button = document.createElement('button');
                 button.type = 'button';
@@ -151,7 +168,7 @@ export async function chooseGallery({ draft, single = false, replace = false, ma
             grid.scrollTop = 0;
         } catch {
             if (!dialog.open || controller !== request) return;
-            status.textContent = tr('图库读取失败，原参考图未改变。');
+            status.textContent = report ? report + ' ' + tr('请重新打开图库核对。') : tr('图库读取失败，原参考图未改变。');
             const retry = document.createElement('button');
             retry.type = 'button'; retry.textContent = tr('重试');
             retry.onclick = () => show(target,index);

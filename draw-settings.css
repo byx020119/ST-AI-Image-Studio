@@ -52,6 +52,24 @@
 #ais-review #sr-person { flex:1; appearance:auto; text-overflow:ellipsis; }
 #ais-review #sr-note-box :is(#sr-person-hint,#sr-person-tag) { color:var(--sr-action); overflow-wrap:anywhere; }
 #ais-review #sr-notes { display:block; margin:5px 0; }
+#ais-review #sr-fixed {margin:5px 0 0;min-width:0}
+#ais-review #sr-outfit-box {margin-block:5px 10px;min-width:0}
+#ais-review #sr-outfit-box > div {display:flex;gap:6px;align-items:center}
+#ais-review #sr-outfit-box select {flex:1 1 0}
+#ais-review #sr-outfit-box button {color:var(--sr-action);flex:0 0 auto;padding-inline:9px;max-width:50%}
+#ais-review #sr-fixed summary {color:var(--sr-title);font-size:14px;cursor:pointer;padding:10px 0;overflow-wrap:anywhere}
+#ais-review #sr-fixed summary span, #ais-review #sr-preset-save {color:var(--sr-action)}
+#ais-review :is(#sr-fixed,#sr-outfit-box) :is(select,textarea,input[type=text]) {box-sizing:border-box;display:block;width:100%;min-width:0;min-height:43px;margin:6px 0;padding:8px;border-radius:9px;border:1px solid var(--sr-border);background:var(--sr-field);color:inherit;font:16px/1.45 system-ui;user-select:text;-webkit-user-select:text;resize:vertical}
+#ais-review #sr-fixed div {display:flex;gap:6px;flex-wrap:wrap}
+#ais-review #sr-fixed button {flex:1 1 auto;padding-inline:6px;font-size:13px}
+#ais-review #sr-fixed label {display:flex;align-items:center;justify-content:flex-start;flex-wrap:nowrap;gap:8px;margin:0;min-height:42px;color:var(--sr-title);cursor:pointer}
+#ais-review #sr-fixed-link {width:19px;height:19px;flex:none;margin:0;accent-color:var(--sr-action)}
+#ais-review #sr-presets-used span {display:flex;max-width:100%;align-items:stretch}
+#ais-review #sr-presets-used button:first-child {overflow-wrap:anywhere;min-width:0;border-radius:10px 0 0 10px;padding-inline:10px}
+#ais-review #sr-presets-used button[aria-pressed=true] {color:var(--sr-action);border-color:var(--sr-action)}
+#ais-review #sr-presets-used button:last-child {font-size:18px;flex:0 0 39px;border-radius:0 10px 10px 0;border-left:0}
+#ais-review #sr-preset-delete {color:#ffb6a3}
+#ais-review #sr-fixed [role=status]:not(:empty) {margin-top:5px;color:var(--sr-action)}
 #ais-review #sr-supplement summary { cursor:pointer; padding:10px 0; color:var(--sr-title); font-size:13px; }
 #ais-review #sr-notes, #sr-info textarea { width:100%; box-sizing:border-box; font:16px/1.45 system-ui; background:var(--sr-field); color:#f5eddf; border:1px solid var(--sr-border); border-radius:9px; padding:9px; resize:vertical; user-select:text; -webkit-user-select:text; }
 #ais-review #sr-notice { margin-top:0; }

@@ -150,7 +150,9 @@ export function personPicker(el, draft, lore, ctx, direction, intent, changed, s
             }
             memo.set(id, data || {});
         }
-        const record = memo.get(id);
+        const raw = memo.get(id);
+        const boundOutfit = el('outfit').checked && state[ids.indexOf(id)]?.ref;
+        const record = boundOutfit && raw.withoutOutfit ? raw.withoutOutfit() : raw;
         if (basis() !== 'card') return record;
         const stable = record.getOriginal?.() || record;
         if (id === userId) return direction.closeUp ? { ...stable, features:faceDetails(stable.features) } : stable;
