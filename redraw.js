@@ -62,6 +62,7 @@ export function imagePanel(el, draft, studio, page, change, fixed) {
     el('history').textContent = edit ? tr('只优化你写的修改要求。原图保留，新图另存。')
         : draft.prompt.trim() ? tr('已载入原提示词，可直接编辑。原图会保留。') : tr('这张图没有保存提示词，请在下方填写。');
     if (edit) {
+        if (draft.initialEdit) notes.value = draft.initialEdit;
         el('thumb').alt = tr('本次修改底图');
         rethink.textContent = tr('再次优化');
         el('back').textContent = tr('改要求');
@@ -84,7 +85,8 @@ export function imagePanel(el, draft, studio, page, change, fixed) {
     function update({ reviewing, busy, ready, armed, waiting, usesImage, baseWarning, summary, localNotice }) {
         const linked = integrating();
         restore.textContent = !edit ? tr('恢复原提示词') : linked ? tr('还原优化稿') : tr('还原要求');
-        if (edit) el('history').textContent = linked ? tr('联动预设将与修改要求一同优化。原图保留，新图另存。') : tr('只优化你写的修改要求。原图保留，新图另存。');
+        if (edit) el('history').textContent = (draft.galleryEdit ? tr('确认生成后，新图将另存并发到当前聊天。') : '') +
+            (linked ? tr('联动预设将与修改要求一同优化。原图保留，新图另存。') : tr('只优化你写的修改要求。原图保留，新图另存。'));
         el('heading').textContent = edit ? (reviewing ? tr('确认修改') : tr('修改画面')) : tr('重新生成');
         el('config').hidden = edit && reviewing;
         el('preview').hidden = !reviewing;

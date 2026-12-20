@@ -79,6 +79,11 @@ export async function referenceVisionImage(ref, signal) {
     const blob = ref instanceof Blob ? ref : (await picture(ref, signal)).blob;
     return (await render(blob, 1920, signal)).data;
 }
+// Pin any follow-up edit to the original bytes, not the resized JPEG used for vision.
+export async function comparisonImage(blob, signal) {
+    const digest = crypto.subtle ? await hash(await blob.arrayBuffer()) : '';
+    return { digest, image: await referenceVisionImage(blob, signal) };
+}
 export async function preview(ref, signal) {
     const { blob, digest, time } = await picture(ref, signal);
     return { digest, time, thumbnail: (await render(blob, 224, signal)).data };

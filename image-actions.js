@@ -99,7 +99,7 @@ function showInfo(item, ref, avatar, chat, group, valid) {
 
 // Decorate only real, generated message attachments. Repaint just the nodes added
 // by the gallery, including when a swipe or list view replaces the active image.
-export function installGallery(generate, describe) {
+export function installGallery(generate, describe, checkImage) {
     const chat = document.getElementById('chat');
     const selector = '.mes_media_wrapper > .mes_img_container[data-index]';
     function decorate(box) {
@@ -112,15 +112,15 @@ export function installGallery(generate, describe) {
         const bar = document.createElement('div');
         bar.className = 'sr-actions';
         const image = asImage(item);
-        for (const [action, title] of [['repeat',tr('重新生成')],['edit',tr('修改画面')],['ref',tr('设为参考')],['prompt',tr('提示词')],['vision',tr('识图')]]) {
-            if (!image && ['edit','ref'].includes(action)) continue;
+        for (const [action, title] of [['repeat',tr('重新生成')],['edit',tr('修改画面')],['ref',tr('设为参考')],['prompt',tr('提示词')],['vision',tr('识图')],['check',tr('成图核对')]]) {
+            if (!image && ['edit','ref','check'].includes(action)) continue;
             const b = document.createElement('button');
             b.type = 'button';
             b.dataset.action = action;
             b.textContent = title;
             bar.append(b);
         }
-        bar.onclick = event => {
+        bar.onclick = async event => {
             event.stopPropagation();
             const action = event.target.closest('button')?.dataset.action;
             if (!event.isTrusted || !action) return;
@@ -136,7 +136,11 @@ export function installGallery(generate, describe) {
             };
             if (['prompt','ref'].includes(action)) showInfo(item, action === 'ref' ? image : null, avatar, id, group, valid);
             else if (action === 'vision') describe(item, valid);
-            else generate({ message, action, item, valid });
+            else if (action === 'check') {
+                const title = item.title, current = () => valid() && item.title === title;
+                const correction = await checkImage({ url, title }, current);
+                if (correction && current()) generate({ message, action: 'edit', item, valid: current, correction });
+            } else if (action === 'repeat' || action === 'edit') generate({ message, action, item, valid });
         };
         box.append(bar);
     }

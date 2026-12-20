@@ -198,7 +198,7 @@ export function webuiPayload(job, images, params) {
 function safeFile(name) {
     return typeof name === 'string' && /^[^/\\:\x00-\x1f]{1,240}\.(?:png|webp|jpe?g)$/i.test(name) && !name.startsWith('.');
 }
-export async function runComfy(job, images, params, { send, check, wait, phase, asBlob }) {
+export async function runComfy(job, images, params, { send, check, wait, phase, asBlob, rejected }) {
     let flow;
     try {
         flow = prepareWorkflow(job, params, images.length);
@@ -214,7 +214,7 @@ export async function runComfy(job, images, params, { send, check, wait, phase, 
         form.set('type', 'input');
         form.set('overwrite', 'false');
         check();
-        phase(tr('上传参考图'));
+        phase(tr('上传参考图'), tr('上传参考图 {0}/{1}', i+1, flow.loads.length));
         const ref = await send('/upload/image', form);
         if (ref?.type !== 'input' || ref.subfolder || ref.name !== filename) throw Error();
         flow.graph[load].inputs.image = ref.name;
@@ -224,19 +224,21 @@ export async function runComfy(job, images, params, { send, check, wait, phase, 
     const created = await send('/prompt', { prompt: flow.graph });
     const id = created?.prompt_id;
     if (typeof id !== 'string' || !/^[-\w]{1,128}$/.test(id) || created.error || Object.keys(created.node_errors || {}).length)
-        throw Error();
-    phase(tr('查询进度'));
+        throw rejected(created);
+    phase(tr('查询进度'), tr('已提交 · 等待生成'), id);
     for (;;) {
         await wait();
         const history = await send('/history/' + id);
         if (!history || typeof history !== 'object' || Array.isArray(history)) throw Error();
         if (!Object.hasOwn(history, id)) continue;
         const entry = history[id];
-        if (
-            entry?.status?.status_str === 'error' ||
-            entry?.status?.messages?.some?.((msg) => ['execution_error', 'execution_interrupted'].includes(msg[0]))
-        )
-            throw new LocalError(tr('ComfyUI 执行失败或任务已中断，请检查队列与工作流。未自动重试。'));
+        const messages = Array.isArray(entry?.status?.messages) ? entry.status.messages : [];
+        const problem = messages.find(msg => ['execution_error', 'execution_interrupted'].includes(msg?.[0]));
+        if (entry?.status?.status_str === 'error' || problem) {
+            phase(problem?.[0] === 'execution_interrupted' ? tr('任务已取消') : tr('服务商生成'));
+            const info = problem?.[1];
+            throw rejected({ error: { code:info?.exception_type || problem?.[0], message:info?.exception_message } });
+        }
         const image = entry?.outputs?.[flow.out]?.images?.[0];
         if (!image && entry?.status?.completed === false) continue;
         if (!safeFile(image?.filename) || image.subfolder || !['temp', 'output'].includes(image.type)) throw Error();

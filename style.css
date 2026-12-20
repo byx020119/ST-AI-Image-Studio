@@ -3,6 +3,48 @@
 @import url('./plan.css');
 @import url('./director.css');
 @import url('./gallery-picker.css');
+#ais-progress {
+    position: fixed;
+    z-index: 10010;
+    /* A transformed host root can have zero layout height. Anchor to the viewport, not its bottom edge. */
+    --ais-offset: calc(env(safe-area-inset-bottom, 0px) + max(84px, var(--bottomFormBlockSize, 70px)));
+    left: 50%;
+    top: calc(100vh - var(--ais-offset));
+    top: calc(100dvh - var(--ais-offset));
+    transform: translate(-50%, -100%);
+    pointer-events: none;
+    box-sizing: border-box;
+    width: max-content;
+    max-width: calc(100vw - 24px);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 16px;
+    border: 1px solid #537e7a;
+    border-radius: 20px;
+    background: #172c35f5;
+    color: #e5f6f0;
+    box-shadow: 0 4px 18px #0005;
+    text-shadow: none;
+    font: 14px/1.45 system-ui;
+    overflow-wrap: anywhere;
+}
+#ais-progress i { color: #a2e3d2; }
+@media (prefers-reduced-motion: reduce) { #ais-progress i { animation: none; } }
+.ais-dialog.ais-failure { overflow-wrap: anywhere; }
+.ais-dialog.ais-failure :is(div,code):not(:empty) {
+    display: block;
+    white-space: pre-wrap;
+    user-select: text;
+    -webkit-user-select: text;
+    margin-block: 8px;
+    padding: 10px;
+    background: #0e1b23;
+    border-radius: 10px;
+    color: #ffdaa7;
+    font: 14px/1.6 system-ui;
+}
+.ais-dialog.ais-failure code:not(:empty) { color: #a2e3d2; }
 #ais-trigger {
     appearance: none;
     color: var(--SmartThemeBodyColor);
@@ -211,7 +253,7 @@
     display: grid;
     place-items: center;
     height: 52vh;
-    height: clamp(170px, 86dvh - 262px, 62dvh);
+    height: clamp(150px, 86dvh - 314px, 62dvh);
     overflow: hidden;
     background: #09171d;
     border-radius: 11px;
@@ -240,6 +282,32 @@
 .ais-dialog.ais-viewer .ais-nav button { font-size: 27px; line-height: 1; min-height: 44px; }
 .ais-viewer small { min-height: 1.5em; text-align: center; }
 .ais-viewer .ais-grid { margin: 0; }
+.ais-viewer .ais-grid:has([data-do='pin']:not([hidden])) [data-do='delete'] { grid-column: 1 / -1; }
+.ais-image-check .ais-check-model { margin-bottom: 8px; }
+.ais-image-check .ais-primary { width: 100%; }
+.ais-image-check [role='status'] { margin: 4px 0 8px; font-size: 12px; }
+.ais-image-check .ais-check-source:not([open]) { margin-bottom: 5px; }
+.ais-image-check summary { padding: 10px 0; line-height: 1.5; }
+.ais-image-check .ais-verdict, .ais-image-check .ais-issues div {
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+    overflow: hidden; overflow-wrap: anywhere;
+}
+.ais-image-check .ais-verdict { color: #e8f6ef; font-size: 16px; font-weight: 600; }
+.ais-image-check .ais-counts { color: #a4dfc7; margin: 3px 0 7px; }
+.ais-image-check .ais-issues:not(:empty) { background: #102128; border-radius: 9px; padding: 8px 10px; margin-bottom: 10px; }
+.ais-image-check .ais-issues div { color: #ffcfaa; font-size: 13px; }
+.ais-image-check .ais-issues div + div { margin-top: 5px; }
+.ais-image-check [data-edit] { max-height: 28dvh; line-height: 1.45; }
+.ais-image-check .ais-handoff { font-size: 12px; margin-bottom: 6px; }
+.ais-image-check section .ais-row button { flex: 1; font-size: 13px; }
+.ais-image-check .ais-check-full { margin-top: 4px; }
+.ais-image-check .ais-check-full[open] summary { position: sticky; top: -12px; background: #152930; }
+.ais-image-check .ais-report { user-select: text; -webkit-user-select: text; overflow-wrap: anywhere; }
+.ais-image-check .ais-report p { margin: 8px 0; padding: 10px; white-space: pre-wrap; background: #102128; border-radius: 10px; line-height: 1.6; }
+.ais-image-check .ais-report b { display: block; color: #c2ced2; font-size: 13px; }
+.ais-image-check .ais-report [data-kind='OK'] { color: #a4dfc7; }
+.ais-image-check .ais-report [data-kind='PART'] { color: #ffce94; }
+.ais-image-check .ais-report [data-kind='MISS'] { color: #ffbcae; }
 .ais-dialog img + label {
     margin-top: 12px;
 }
@@ -263,6 +331,19 @@ body.ais-studio .mes .mes_img_container > .sr-actions button {
 }
 body.ais-studio .mes .mes_img_container:has(> .sr-actions) .mes_img_swipes {
     bottom: 48px;
+}
+body.ais-studio .mes .mes_img_container > .sr-actions:has([data-action='check']) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    height: 88px;
+}
+body.ais-studio .mes .mes_img_container > .sr-actions [data-action='check'] { color: #ffda98; }
+body.ais-studio .mes .mes_img_container:has(> .sr-actions [data-action='check']) .mes_img_swipes { bottom: 88px; }
+@container (min-width: 450px) {
+    body.ais-studio .mes .mes_img_container > .sr-actions:has([data-action='check']) {
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+        height: 48px;
+    }
+    body.ais-studio .mes .mes_img_container:has(> .sr-actions [data-action='check']) .mes_img_swipes { bottom: 48px; }
 }
 @media (max-width: 369px) {
     #ais-trigger {

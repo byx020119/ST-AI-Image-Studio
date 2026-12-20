@@ -7,7 +7,7 @@ import { asImage, clearPending, installGallery } from './image-actions.js';
 import { chooseGallery, galleryFolder, setManualRefs } from './gallery-picker.js';
 import { imageDraft } from './redraw.js';
 import { recipeOf, recipeFields, standaloneFields, isIllustrationOnly } from './messages.js';
-import { describe } from './vision.js';
+import { checkImage, describe } from './vision.js';
 import { guardDeletion, manage, removeGallery, deletionBusy } from './library.js';
 import { context, currentChat, config, modal, uid, warn } from './ui.js';
 import { modelSettings, modelTarget, routes } from './models.js';
@@ -28,22 +28,67 @@ const defaults = {
 };
 const clearRefs = () => setManualRefs([]);
 let pending = false;
-async function draw({ mode = 'MESSAGE', message, item, action, valid, text = '' } = {}) {
+// A single non-blocking status line, scoped to this confirmed job. No timers
+// infer provider state, and no request is made to advance the UI.
+function generationStatus() {
+    const bar = document.createElement('div');
+    bar.id = 'ais-progress';
+    bar.setAttribute('role','status');
+    bar.setAttribute('aria-atomic','true');
+    bar.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin" aria-hidden="true"></i><span></span>';
+    const text = bar.querySelector('span');
+    document.body.append(bar);
+    return {
+        show(label) { if (text.textContent !== label) text.textContent = label; },
+        close() { bar.remove(); },
+    };
+}
+
+function showFailure(error, target) {
+    const d = modal(error.link ? tr('已生图，未存入酒馆') : tr('绘图未完成'),
+        '<small></small><p></p><div></div><code></code><a hidden target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer"></a>');
+    d.classList.add('ais-failure');
+    d.querySelector('small').textContent = target.label;
+    d.querySelector('p').textContent = error.message;
+    d.querySelector('div').textContent = error.details || '';
+    d.querySelector('code').textContent = error.taskId ? tr('任务编号：{0}',error.taskId) : '';
+    if (error.link) {
+        const link = d.querySelector('a');
+        link.href = error.link;
+        link.textContent = tr('打开服务商临时原图，长按保存');
+        link.hidden = false;
+    }
+    d.onclose = () => d.remove();
+    d.showModal();
+}
+
+async function draw({ mode = 'MESSAGE', message, item, action, valid, text = '', correction } = {}) {
     if (pending || deletionBusy() || reviewBusy() || isGenerating()) return toastr.info(tr('请等当前任务结束。'));
     const c = context(),
         same = currentChat();
     if (!c.getCurrentChatId()) return toastr.info(tr('请先打开角色或群聊。'));
     const card = c.characters[c.characterId];
     const prefix = !c.groupId && card?.avatar ? config().prefixes?.[card.avatar.replace(/\.png$/i, '')] : '';
-    const draft = action ? imageDraft(c, message, item, action, valid) : createImageDraft(c, mode, text, prefix || '', message);
+    const galleryEdit = action === 'edit' && !message && correction?.path;
+    // A gallery selection may not be an attachment in this chat. Save as a new
+    // illustration, never attach to an unrelated message or import its recipe.
+    const draft = galleryEdit
+        ? { imageAction: 'edit', galleryEdit: true, prompt: '', avatar: card?.avatar, name: card?.name, valid: () => same() && valid() && correction.samePrompt() }
+        : action ? imageDraft(c, message, item, action, valid) : createImageDraft(c, mode, text, prefix || '', message);
     if (action) {
-        draft.sourceImage = asImage(item);
+        draft.sourceImage = galleryEdit ? { kind: 'image', path: correction.path } : asImage(item);
         if (!draft.sourceImage) return toastr.warning(tr('原图不可用，不会改成文生图。'));
+        if (correction) {
+            if (action !== 'edit' || !draft.valid() || !/^[a-f0-9]{64}$/.test(correction.digest) || !correction.text?.trim() || correction.text.length > 1000)
+                return toastr.warning(tr('图片或提示词已变化，请重新打开核对。'));
+            draft.sourceImage.digest = correction.digest;
+            draft.initialEdit = correction.text;
+        }
         if (action === 'edit') draft.editImage = draft.sourceImage;
     }
     const controller = new AbortController();
     let job,
-        toast,
+        progress,
         submitted = false;
     const folder = galleryFolder(c, draft).preferred || 'AI-Image-Studio';
     pending = true;
@@ -52,12 +97,13 @@ async function draw({ mode = 'MESSAGE', message, item, action, valid, text = '' 
         job = await reviewImage(draft, controller.signal);
         if (!job || !same() || !draft.valid()) return;
         if (isGenerating()) throw Error(tr('角色正在回复，请稍后再试。'));
-        toast = toastr.info(tr('正在生成图片，请勿重复提交。'), tr('AI增强生图'), { timeOut: 0, extendedTimeOut: 0 });
+        progress = generationStatus();
         submitted = true;
-        const { data, format } = await submitImage(job, controller.signal, clearRefs);
+        const { data, format } = await submitImage(job, controller.signal, clearRefs, progress.show);
         if (!data || !['png', 'jpg', 'webp'].includes(format)) throw Error(tr('未收到有效图片'));
         let url;
         try {
+            progress.show(tr('保存到图库'));
             url = await saveBase64AsFile(data, folder, 'ais-' + uid(), format);
             if (!url) throw Error();
         } catch {
@@ -69,6 +115,7 @@ async function draw({ mode = 'MESSAGE', message, item, action, valid, text = '' 
             return;
         }
         if (!same() || !draft.valid() || isGenerating()) return toastr.info(tr('聊天已变化或正在回复，图片已保存至原图库，未写入聊天。'));
+        progress.show(tr('写入聊天记录'));
         const media = {
             url,
             type: 'image',
@@ -111,18 +158,13 @@ async function draw({ mode = 'MESSAGE', message, item, action, valid, text = '' 
         if (same()) await c.saveChat();
     } catch (e) {
         const reason = String(e.message || '');
-        if (e instanceof StudioError && e.link) {
-            const d = modal(tr('已生图，未存入酒馆'), `<small></small><a target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">${tr('打开服务商临时原图，长按保存')}</a>`);
-            d.querySelector('small').textContent = e.message;
-            d.querySelector('a').href = e.link;
-            d.onclose = () => d.remove();
-            d.showModal();
-        } else if (e instanceof StudioError || e instanceof LocalError || /^(请先设置|请先填写|生图服务商|参考图|角色封面|当前图片|绑定的本地图|图库图片|请重新确认|角色正在回复)/.test(reason)) warn(e);
+        if (e instanceof StudioError && submitted) showFailure(e, draft.target);
+        else if (e instanceof StudioError || e instanceof LocalError || /^(请先设置|请先填写|生图服务商|参考图|角色封面|当前图片|绑定的本地图|图库图片|请重新确认|角色正在回复)/.test(reason)) warn(e);
         else if (submitted)
             toastr.error(tr('生图或保存未完成。请先核对图库与服务商任务记录，避免重复付费。') + (reason.match(/任务 [\w-]+/)?.[0] || ''));
         else toastr.error(tr('无法打开预览，请检查当前消息和扩展设置。'));
     } finally {
-        if (toast) toastr.clear(toast);
+        progress?.close();
         job?.release();
         pending = false;
     }
@@ -351,7 +393,9 @@ export function init() {
             } else if (action === 'upload') input.click();
             else if (action === 'library') {
                 panel.close();
-                await chooseGallery({ manage, removeGallery });
+                const valid = currentChat();
+                const correction = await chooseGallery({ manage, removeGallery });
+                if (correction && valid()) return draw({ action: 'edit', correction, valid });
             } else if (action === 'refs') {
                 const selected = await chooseGallery();
                 if (selected) setManualRefs(selected);
@@ -364,7 +408,7 @@ export function init() {
     };
     document.body.classList.add('ais-studio');
     const chat = document.getElementById('chat');
-    installGallery(draw, describe);
+    installGallery(draw, describe, checkImage);
     addButtons(chat);
     guardDeletion(chat);
     c.eventSource.on(c.eventTypes.CHAT_CHANGED, () => {

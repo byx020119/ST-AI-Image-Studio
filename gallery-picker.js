@@ -142,8 +142,13 @@ export async function chooseGallery({ draft, single = false, replace = false, ma
                             return close();
                         }
                         if (manage) {
-                            const { action, index } = await manage(data.rows, data.page * galleryPageSize + offset, () => dialog.open && valid());
+                            const { action, index, correction } = await manage(data.rows, data.page * galleryPageSize + offset, () => dialog.open && valid());
                             if (action === 'close' || !dialog.open || !valid()) return close();
+                            if (action === 'edit') {
+                                const row = data.rows[index];
+                                if (row && correction?.path === row.path && correction.digest === row.digest) result = correction;
+                                return close();
+                            }
                             const destination = Math.floor(index / galleryPageSize);
                             if (action === 'reload' || destination !== page) await show(data.folder, destination);
                             if (action !== 'reload' && dialog.open && valid()) grid.children[index % galleryPageSize]?.focus();

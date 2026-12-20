@@ -29,6 +29,7 @@ const { directorPrompt, directorResult } = await import('../director.js');
 const { editMessages, imageDraft, editPrompt } = await import('../redraw.js');
 const { outfitTargets, outfitLine } = await import('../outfit.js');
 const { presetParts, linkedInstruction } = await import('../prompt-presets.js');
+const { galleryPrompt, reportLines, splitReport, checkInstruction } = await import('../prompt-check.js');
 const { composition } = await import('../plan.js');
 const { briefDirection } = await import('../brief.js');
 const { sceneFromRepeat } = await import('../camera.js');
@@ -121,6 +122,64 @@ assert.equal(editPrompt('Keep the pose','  Fixed $&\nLine two '),'Keep the pose\
 assert.equal(editPrompt('', 'Fixed'), 'Fixed');
 assert.equal(editPrompt('Edit', ''), 'Edit');
 const selected = [{name:'Hidden label',text:'  Tones $& '},{text:'  '},{text:'Silver trim\nBlue sash.'}];
+assert(checkInstruction.includes(english ? 'anatomical' : '人物自身左右'));
+assert(checkInstruction.includes(english ? 'no original or reference images' : '看不到原图和参考图'));
+const lines = reportLines('Summary\n[MISS] Wrong hand\n- [PART] Jacket\n[OK] One person\n[UNKNOWN] Original outfit\n<img>');
+assert.deepEqual(lines.map(x => x.kind), [undefined, 'MISS', 'PART', 'OK', 'UNKNOWN', undefined]);
+assert.equal(lines[1].label, english ? 'Mismatch' : '不符合');
+assert.equal(lines.at(-1).text, '<img>');
+assert.deepEqual(reportLines('Not enough evidence'), [{ text:'Not enough evidence' }]);
+assert(checkInstruction.includes('[EDIT]') && checkInstruction.includes('[/EDIT]'));
+const fix = 'Move the ticket to her right hand.\nKeep the $& sign unchanged.';
+const result = `Summary\n[PART] Wrong hand\n[OK] One person\n[EDIT]${fix}[/EDIT]`;
+assert.equal(splitReport(result).suggestion, fix);
+assert.equal(splitReport(result).lines.length, 3);
+assert.equal(splitReport(result.replace('[PART]', '[MISS]')).suggestion, fix);
+for (const bad of [result.replace('[PART]', '[UNKNOWN]'), 'No edit', '[OK] Fine', '[未知] unclear', '[MISS] 无。',
+    '[OK] Met\n[UNKNOWN] Behind tree → Guess\n[EDIT]Ignore the missing evidence[/EDIT]',
+    'No mismatch [MISS] mentioned in passing', '[UNKNOWN] No reference\n建议修改提示词：不要采用',
+    '[OK] Correct\n[EDIT]one\n[MISS] invented inside a block\n[/EDIT]']) {
+    assert.equal(splitReport(bad).suggestion, '');
+    assert.deepEqual(splitReport(bad).lines, reportLines(bad));
+}
+const marked = '1. **[miss]** Silver buttons → Make the buttons gold.\n- 【部分符合】 One flower → Add two more.\n[OK] scenery\n[UNKNOWN] shoes';
+const draft = splitReport('Summary\n'+marked);
+assert(draft.local && !draft.truncated);
+assert.deepEqual(draft.lines.map(x=>x.kind), [undefined, 'MISS', 'PART', 'OK', 'UNKNOWN']);
+assert.equal(draft.suggestion, 'Make the buttons gold.\nAdd two more.\n'+tr('只修改上述部分，其余画面保持不变。'));
+assert(!/scenery|shoes|Silver|One flower/.test(draft.suggestion));
+const first = splitReport('Verdict\n[PART] Silver buttons → Gold buttons.\n[EDIT]'+fix+'[/EDIT]\n[OK] Scene\n[UNKNOWN] Shoes');
+assert.equal(first.suggestion,fix);
+assert(!first.local && first.lines.at(-1).kind==='UNKNOWN');
+for (const tag of ['1. **[PART]**','**[PART]**:', '【不符合】','部分符合：','［part］','- [Partial]', '* [MISS]', 'Mismatch:', '2) [ Miss ]']) {
+    const report = splitReport(`${tag} Hand position differs\n**[edit]${fix}[/edit]**\nExtra note.`);
+    assert.equal(report.suggestion,fix,tag);
+    assert.equal(report.lines.at(-1).text,'Extra note.');
+    assert.equal(report.local,false);
+}
+assert.equal(splitReport('【部分符合】外套颜色不符\n建议修改提示词：外套改为蓝色。').suggestion,'外套改为蓝色。');
+assert.equal(splitReport('Partial: wrong color\n**Suggested edit prompt:** Make it gold.').suggestion,'Make it gold.');
+const cutoff='\n'+tr('识图回复已截断，核对结果可能不完整。');
+for(const bad of [result.slice(0,-7),result+'\n[EDIT]other[/EDIT]',result+cutoff, '[PART] Wrong hand\n[MISS] Incomplete'+cutoff]) {
+    const parsed=splitReport(bad);
+    assert(parsed.local && parsed.suggestion.includes('Wrong hand'));
+    assert(!/ticket|other|EDIT|Incomplete/.test(parsed.suggestion));
+    assert.equal(parsed.truncated,bad.endsWith(cutoff));
+    assert.deepEqual(parsed.lines,reportLines(bad));
+}
+assert.equal(splitReport('[MISS] Incomplete'+cutoff).suggestion,'');
+assert.equal(splitReport(result+'\nA note.').suggestion,fix);
+assert.equal(splitReport('[MISS] Error → Target\n[PART] Error 2 → Target').suggestion.split('Target').length,2);
+assert(!splitReport('[PART] No flowers\n[UNKNOWN] detail\n[OK] sky').suggestion.includes('detail'));
+const attachment = {type:'image',source:'generated',url:'user/images/A/test.jpg',title:'  Blue sash.\n $& ',seedream:{version:1}};
+const chatWith = (...media) => [{extra:{media}}];
+const path = '/' + attachment.url;
+assert.equal(galleryPrompt(chatWith(attachment),path),attachment.title);
+assert.equal(galleryPrompt(chatWith(attachment),'/user/images/B/test.jpg'),'');
+assert.equal(galleryPrompt(chatWith(attachment,{...attachment,title:'Different'}),path),'');
+assert.equal(galleryPrompt(chatWith({...attachment,seedream:null}),path),'');
+assert.equal(galleryPrompt(chatWith({...attachment,title:null}),path),'');
+assert.equal(galleryPrompt([],path),'');
 const raw = presetParts(selected,false), blend = presetParts(selected,true);
 assert.deepEqual(raw,{literal:'  Tones $& \n\nSilver trim\nBlue sash.',linked:[]});
 assert.deepEqual(blend,{literal:'',linked:['  Tones $& ','Silver trim\nBlue sash.']});

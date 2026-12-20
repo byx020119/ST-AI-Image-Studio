@@ -1047,10 +1047,11 @@ export async function reviewImage(draft, signal) {
 }
 
 // Gate the final fetch as well: changing source or /imagine edit=false cannot bypass approval.
-export async function submitImage(job, signal, clearRefs) {
+export async function submitImage(job, signal, clearRefs, progress) {
     if (!job || job !== active || !job.prompt || job.sent || !job.draft.valid()) throw Error(tr('请重新确认绘图提示词。'));
     job.sent = true;
     const { prompt, options, refs } = job;
+    if (refs.length) progress?.(tr('处理参考图'));
     const images = await Promise.all(refs.map(file => file.reference || getBase64Async(file)));
     if (!job.draft.valid() || signal.aborted) throw Error(tr('聊天已切换或操作已取消。'));
     const appendLocal = job.appendLocal;
@@ -1071,7 +1072,7 @@ export async function submitImage(job, signal, clearRefs) {
     }
     const requireBase = Boolean(job.draft.imageAction);
     const primary = requireBase && appendLocal ? appendLocal - 1 : undefined;
-    const result = await generate({ ...job.target, prompt, options, images, cover, reference, appendLocal, publicUploadCount, requireBase, primary }, () => job.draft.valid(), signal);
+    const result = await generate({ ...job.target, prompt, options, images, cover, reference, appendLocal, publicUploadCount, requireBase, primary }, () => job.draft.valid(), signal, progress);
     if (job.draft.valid()) {
         if (refs.length) clearRefs();
         clearPending();

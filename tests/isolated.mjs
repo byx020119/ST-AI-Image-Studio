@@ -43,6 +43,7 @@ const calls = [];
 const routerBase = 'https://openrouter.ai/api/v1',
     routerKey = 'mock-router-only';
 let routerReply = () => Response.json({ data: [{ b64_json: '/9j/2Q==' }] });
+let marketReply;
 globalThis.native = (api, body) => {
     if (api === '/api/files/verify') return Response.json({ [path]: file !== null });
     if (api === '/api/files/delete') {
@@ -58,6 +59,15 @@ globalThis.native = (api, body) => {
     }
     assert.equal(api, '/api/backends/chat-completions/generate');
     assert.equal(body.chat_completion_source, 'deepseek');
+    if (body.messages.length === 2) {
+        assert.equal(body.messages[0].role, 'system');
+        assert.equal(body.messages[0].content, 'Compare the visible result');
+        assert.equal(body.max_tokens, 2048);
+        assert.equal(body.messages[1].content[0].image_url.url, image);
+        assert.equal(body.messages[1].content[1].text, '  Final prompt\n  ');
+        return Response.json({ choices: [{ message: { content: '[MISS] Wrong hand' }, finish_reason: 'length' }] });
+    }
+    assert.equal(body.max_tokens, 1024);
     assert.equal(body.messages.length, 1);
     assert.equal(body.messages[0].content[0].image_url.url, image);
     assert.equal(body.messages[0].content[1].text, 'test');
@@ -93,6 +103,7 @@ globalThis.fetch = async (url, opts) => {
     if (url.endsWith('retention_days=3')) return Response.json({ retention_days: 3, url: 'https://cdn.invalid/temporary' });
     if (url.startsWith(example.baseUrl)) return Response.json({ data: [{ b64_json: '/9j/2Q==' }] });
     assert(url.startsWith('https://api.apimart.ai/v1/'));
+    if (marketReply) return marketReply(url, body);
     return Response.json(
         body
             ? { data: [{ task_id: 'ok' }] }
@@ -159,6 +170,29 @@ for (const model of [
     assert.equal(sent.resolution, model.startsWith('gpt-') ? options.tier.toLowerCase() : options.tier);
     assert.deepEqual(sent.image_urls, [publ ? 'https://cdn.invalid/temporary' : image]);
 }
+const timeline = [];
+let pending = ['pending', 'processing', 'completed'];
+marketReply = (url, body) => {
+    if (body) return Response.json({data:[{task_id:'task-23'}]});
+    assert(url.endsWith('/tasks/task-23?language=zh'));
+    return Response.json({data:{status:pending.shift(), result:{images:[{url:['https://cdn.invalid/output']}]}}});
+};
+await generate(job, () => true, signal, stage=>timeline.push(stage));
+assert.deepEqual(timeline,['处理参考图','核对绘图配置','提交绘图','已提交 · 等待生成','已提交 · 排队中','已提交 · 生成中','下载成图','读取成图']);
+for (const [payload, status, expected] of [
+    [{status:'failed',error:{message:'生成的图片可能涉及版权内容',code:'copyright_review'}},200,/copyright_review[\s\S]*版权/],
+    [{status:'failed',fail_reason:'bad dimensions'},200,/bad dimensions/],
+    [{status:'failed'},200,/未提供可显示/],
+    [{status:'cancelled'},200,/已取消/],
+    [{error:{code:422,message:'Invalid dimensions'}},422,/HTTP 422[\s\S]*Invalid dimensions/],
+]) {
+    const n = calls.length;
+    marketReply = (_,body) => body ? Response.json({data:[{task_id:'task-42'}]}) : Response.json(status===200?{data:payload}:payload,{status});
+    await assert.rejects(generate(job,()=>true,signal), e=>e.taskId==='task-42' && expected.test(e.message+' '+e.details));
+    assert.equal(calls.length,n+2);
+}
+marketReply = undefined;
+console.log('PASS confirmed task progress, localized failure details, missing reason, cancellation and no resubmission.');
 const { routerImages } = await import('../openrouter-images.js');
 const { outputFields, maxReferences, requiresPublicRefs } = await import('../provider-options.js');
 const router = { provider: 'openrouter', model: 'bytedance-seed/seedream-5-5' };
@@ -172,6 +206,21 @@ await loadCredentials();
 assert(connectionState({ image: router, vision: visionRoute }).image);
 assert.equal(await recognize(visionRoute, image, 'test', signal), 'vision OK');
 assert.equal(calls.at(-1).url, routerBase + '/chat/completions');
+assert.equal(calls.at(-1).body.messages.length, 1);
+const review = { instructions: 'Compare the visible result', live: () => true };
+const finalPrompt = '  Final prompt\n  ';
+const startCheck = calls.length;
+await assert.rejects(recognize(visionRoute, image, finalPrompt, signal, {...review, live:()=>false}), /变化/);
+assert.equal(calls.length, startCheck);
+assert.equal(await recognize(visionRoute, image, finalPrompt, signal, review), 'vision OK');
+assert.equal(calls.length, startCheck + 1);
+assert.equal(calls.at(-1).url, routerBase + '/chat/completions');
+assert.deepEqual(calls.at(-1).body.messages, [
+    {role:'system',content:review.instructions},
+    {role:'user',content:[{type:'image_url',image_url:{url:image}}, {type:'text',text:finalPrompt}]},
+]);
+assert.match(await recognize(routes.vision, image, finalPrompt, signal, review), /Wrong hand[\s\S]*截断/);
+console.log('PASS finished image comparison: single request, exact prompt, stale selection, native and direct vision, truncated result.');
 assert.equal(Object.keys(routerImages).length, 8);
 assert(Object.hasOwn(routerImages, 'google/gemini-3.1-flash-image-preview'));
 assert(!Object.hasOwn(routerImages, 'x-ai/grok-imagine-image-2.0'));
@@ -238,6 +287,19 @@ for (const [reply, reason] of [
         (err) => reason.test(err.message) && /未自动重试/.test(err.message) && !err.message.includes(routerKey),
     );
     assert.equal(calls.length, before + 1);
+}
+for (const [reply,expected] of [
+    [()=>Response.json({error:{message:'Unsupported image size',code:'invalid_size'}},{status:400}),/invalid_size[\s\S]*Unsupported image size/],
+    [()=>Response.json({error:{message:'Provider error',metadata:{raw:JSON.stringify({error:{message:'Insufficient credits'}})}}}),/Insufficient credits/],
+    [()=>new Response('Request timed out',{status:504}),/Request timed out/],
+    [()=>new Response('<html>private</html>',{status:502}),/^HTTP 502$/],
+    [()=>new Response('private'.repeat(5000),{status:502}),/^HTTP 502$/],
+    ...[routerKey,'data:image/jpeg;base64,private','Bearer private','https://invalid.example/private','<script>private</script>','prompt: private'].map(message=>[()=>Response.json({error:{message}},{status:400}),/^HTTP 400$/]),
+]) {
+    routerReply=reply;
+    const n=calls.length;
+    await assert.rejects(submit({}),e=>expected.test(e.details) && !e.details.includes(routerKey) && !e.details.includes('private'));
+    assert.equal(calls.length,n+1);
 }
 await change(null, router);
 assert(!connectionState({ image: router }).image);

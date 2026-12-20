@@ -7,7 +7,8 @@ import { folderFiles, galleryOriginal } from './browser-media.js';
 import { referenceRequest } from './image-actions.js';
 import { recipeOf, removableIllustration, syncDeletedMedia, isIllustrationOnly } from './messages.js';
 import { reviewBusy } from './review.js';
-import { describe } from './vision.js';
+import { checkImage, describe } from './vision.js';
+import { galleryPrompt } from './prompt-check.js';
 import { removeUnused } from './gallery-delete.js';
 
 function bindNavigation(dialog, stage, move) {
@@ -46,7 +47,7 @@ export async function manage(rows, index, valid) {
         `<div class="ais-photo" data-swipe-ignore="true"><img alt="${tr('图库原图')}" data-swipe-ignore="true" draggable="false" hidden></div>
         <div class="ais-nav"><button data-do="prev" aria-label="${tr('上一张')}">‹</button><span aria-live="polite"></span><button data-do="next" aria-label="${tr('下一张')}">›</button></div>
         <small role="status"></small><button data-do="retry" hidden>${tr('重试')}</button>
-        <div class="ais-grid"><button data-do="pick" class="ais-primary">${tr('下次参考')}</button><button data-do="pin">${tr('设为角色专属')}</button><button data-do="vision">${tr('识图')}</button><button data-do="delete" class="ais-danger">${tr('删除原图')}</button></div>`,
+        <div class="ais-grid"><button data-do="pick" class="ais-primary">${tr('下次参考')}</button><button data-do="pin">${tr('设为角色专属')}</button><button data-do="vision">${tr('识图')}</button><button data-do="check">${tr('成图核对')}</button><button data-do="delete" class="ais-danger">${tr('删除原图')}</button></div>`,
     );
     d.classList.add('ais-viewer');
     const status = d.querySelector('small'), photo = d.querySelector('img'), counter = d.querySelector('.ais-nav span');
@@ -55,7 +56,7 @@ export async function manage(rows, index, valid) {
     const c = context(), avatar = c.characters[c.characterId]?.avatar;
     button('pin').hidden = !avatar || !!c.groupId;
     d.querySelector('.ais-nav').hidden = rows.length < 2;
-    let action, active, request, url, busy = false;
+    let action, correction, active, request, url, busy = false;
     const live = () => d.open && valid();
     function update() {
         controls.forEach(b => { b.disabled = busy || !active; });
@@ -126,6 +127,18 @@ export async function manage(rows, index, valid) {
                 case 'vision':
                     await describe({ blob, source: 'generated' }, live);
                     break;
+                case 'check': {
+                    const title = galleryPrompt(c.chat, path);
+                    const samePrompt = () => title === galleryPrompt(context().chat, path);
+                    const current = () => live() && active?.item === item && samePrompt();
+                    const edit = await checkImage({ blob, title }, current);
+                    if (edit && current() && edit.digest === ref.digest) {
+                        correction = { ...edit, path, samePrompt };
+                        action = 'edit';
+                        d.close();
+                    }
+                    break;
+                }
                 case 'delete': {
                     if (deleting || reviewBusy() || isGenerating()) {
                         status.textContent = tr('请等当前任务结束再删除。');
@@ -172,7 +185,7 @@ export async function manage(rows, index, valid) {
         d.showModal();
         void move(0);
         await new Promise((r) => (d.onclose = r));
-        return { action, index };
+        return { action, index, correction };
     } finally {
         release();
         d.remove();

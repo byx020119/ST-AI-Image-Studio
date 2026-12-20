@@ -3,20 +3,56 @@ import { createThumbnail, getBase64Async } from '/scripts/utils.js';
 import { context, config, imageUrl, modal, currentChat, warn } from './ui.js';
 import { modelTarget } from './models.js';
 import { recognize } from './browser-service.js';
-import { referenceVisionImage } from './browser-media.js';
+import { comparisonImage, referenceVisionImage } from './browser-media.js';
+import { isGenerating } from '/script.js';
+import { reviewResult } from './prompt-check.js';
 
 let reading = false;
-export async function describe(input, valid = () => true, outfit = false) {
-    if (reading) return;
-    let target;
-    try {
-        target = modelTarget('vision');
-    } catch (error) {
-        return warn(error);
-    }
+async function withVision(valid, run) {
+    if (reading || !valid()) return;
     reading = true;
-    const same = currentChat(),
-        live = () => same() && valid();
+    try {
+        const same = currentChat();
+        return await run(modelTarget('vision'), () => same() && valid());
+    } catch (error) {
+        if (error.name !== 'AbortError') warn(error);
+    } finally {
+        reading = false;
+    }
+}
+
+async function visionFile(input, signal) {
+    let file = input?.blob ?? input;
+    if (!(file instanceof Blob)) {
+        const response = await fetch(imageUrl(input.url), { signal, redirect: 'error', cache: 'no-store', mode: 'same-origin' });
+        if (!response.ok) throw Error(tr('原图读取失败'));
+        file = await response.blob();
+    }
+    if (file.size > 16 * 1024 * 1024 || !/^image\/(jpeg|png|webp|gif)$/i.test(file.type))
+        throw Error(tr('请选择 16 MiB 以内的 JPEG、PNG、WebP 或 GIF。'));
+    return file;
+}
+
+export function checkImage(input, valid) {
+    return withVision(valid, (target, live) =>
+        reviewResult({
+            label: target.label,
+            prompt: input.title,
+            live,
+            gallery: Boolean(input.blob),
+            hasChat: Boolean(context().getCurrentChatId()),
+            busy: isGenerating,
+            prepare: async (signal) => comparisonImage(await visionFile(input, signal), signal),
+            compare: (image, prompt, signal, review) => recognize(target.request, image, prompt, signal, review),
+        }),
+    );
+}
+
+export function describe(input, valid = () => true, outfit = false) {
+    return withVision(valid, (target, live) => describeImage(input, target, live, outfit));
+}
+
+async function describeImage(input, target, live, outfit) {
     const box = modal(
         tr('识图 · {0}', target.label),
         `<img class="ais-vision-preview" alt="${tr('待识别图片')}" hidden><label>${tr('想了解什么？')}<textarea rows="5" maxlength="3000"></textarea></label>
@@ -51,14 +87,7 @@ export async function describe(input, valid = () => true, outfit = false) {
         let image;
         if (outfit) image = await referenceVisionImage(input, controller.signal);
         else {
-            let file = input?.blob ?? input;
-            if (!(file instanceof Blob)) {
-                const response = await fetch(imageUrl(input.url), { signal: controller.signal, redirect: 'error', cache: 'no-store' });
-                if (!response.ok) throw Error(tr('原图读取失败'));
-                file = await response.blob();
-            }
-            if (file.size > 16 * 1024 * 1024 || !/^image\/(jpeg|png|webp|gif)$/i.test(file.type))
-                throw Error(tr('请选择 16 MiB 以内的 JPEG、PNG、WebP 或 GIF。'));
+            const file = await visionFile(input, controller.signal);
             image = await createThumbnail(await getBase64Async(file), 1920, 1920, 'image/jpeg');
         }
         if (!live() || !box.open) return;
@@ -140,6 +169,5 @@ export async function describe(input, valid = () => true, outfit = false) {
     } finally {
         controller.abort();
         box.remove();
-        reading = false;
     }
 }

@@ -1,4 +1,5 @@
-import { tr } from './i18n.js';
+import { english, tr } from './i18n.js';
+import { errorPayload, ProviderFailure, taskLabel } from './provider-errors.js';
 import { SECRET_KEYS, secret_state } from '/scripts/secrets.js';
 import { getBase64Async } from '/scripts/utils.js';
 import { getCurrentUserHandle } from '/scripts/user.js';
@@ -80,7 +81,7 @@ function deadline(signal, ms) {
     };
 }
 // Never reuse getRequestHeaders() for external calls. Never replay a failed POST.
-async function request(conn, path, content, signal, binary = false) {
+async function request(conn, path, content, signal, binary = false, rejected) {
     const headers = {};
     if (conn.key) {
         const basic = conn.provider === 'webui' && conn.key.includes(':');
@@ -102,6 +103,7 @@ async function request(conn, path, content, signal, binary = false) {
         signal,
     });
     if (!r.ok) {
+        if (rejected) throw rejected(await errorPayload(r), r.status);
         const e = Error('HTTP ' + r.status);
         e.code = r.status;
         throw e;
@@ -125,11 +127,12 @@ export async function probeLocal(route, list, signal) {
 function failure(e) {
     return (
         { 400: tr('请求参数被拒绝'), 401: tr('密钥无效'), 402: tr('余额不足'), 403: tr('没有访问权限'),
-            413: tr('参考图数据过大，请减少图片或缩小尺寸'), 422: tr('请求参数被拒绝'), 429: tr('超过频率或额度限制') }[e.code] ||
+            413: tr('参考图数据过大，请减少图片或缩小尺寸'), 422: tr('请求参数被拒绝'), 429: tr('超过频率或额度限制'),
+            500: tr('接口内部错误'), 502: tr('上游网关异常'), 503: tr('服务暂不可用'), 504: tr('网关等待超时') }[e.code] ||
         (e.name === 'AbortError' ? tr('超时或中断') : e.code ? 'HTTP ' + e.code : tr('网络、跨域限制或响应格式异常'))
     );
 }
-export async function recognize(route, image, prompt, signal) {
+export async function recognize(route, image, prompt, signal, comparison = null) {
     if (!credentials.status().loaded || credentials.status().busy) throw Error(tr('密钥尚未读取完成，请检查模型设置后重试。'));
     const conn = destination('vision', route);
     if (!conn.key && !conn.native) throw Error(tr('请先在模型设置中配置识图密钥。'));
@@ -143,6 +146,11 @@ export async function recognize(route, image, prompt, signal) {
             ],
         },
     ];
+    if (comparison) {
+        if (signal?.aborted || !comparison.live()) throw Error(tr('图片或提示词已变化，请重新打开核对。'));
+        messages.unshift({ role: 'system', content: comparison.instructions });
+    }
+    const maxTokens = comparison ? 2048 : 1024;
     const { model, provider } = route;
     const timer = deadline(signal, 60000);
     try {
@@ -150,7 +158,7 @@ export async function recognize(route, image, prompt, signal) {
         if (conn.native) {
             const res = await host(
                 '/api/backends/chat-completions/generate',
-                { chat_completion_source: provider, model, messages, stream: false, include_reasoning: false, max_tokens: 1024 },
+                { chat_completion_source: provider, model, messages, stream: false, include_reasoning: false, max_tokens: maxTokens },
                 timer.signal,
             );
             result = await res.json();
@@ -162,7 +170,7 @@ export async function recognize(route, image, prompt, signal) {
                     model,
                     messages,
                     stream: false,
-                    ...(provider === 'openai' ? { max_completion_tokens: 1024 } : { max_tokens: 1024 }),
+                    ...(provider === 'openai' ? { max_completion_tokens: maxTokens } : { max_tokens: maxTokens }),
                     ...(provider === 'deepseek' ? { thinking: { type: 'disabled' } } : {}),
                 },
                 timer.signal,
@@ -170,6 +178,7 @@ export async function recognize(route, image, prompt, signal) {
         }
         const caption = result?.choices?.[0]?.message?.content;
         if (typeof caption !== 'string' || !caption.trim()) throw Error();
+        if (comparison && result.choices[0].finish_reason === 'length') return caption.trim() + '\n' + tr('识图回复已截断，核对结果可能不完整。');
         return caption.trim();
     } catch (e) {
         throw Error((conn.native ? tr('酒馆识图接口未返回有效描述') : tr('浏览器识图失败')) + tr('：') + failure(e));
@@ -191,11 +200,11 @@ function secureLink(value) {
         throw Error();
     return u.href;
 }
-async function upload(conn, data, signal) {
+async function upload(send, data) {
     const form = new FormData();
     form.set('file', asBlob(data), 'reference.jpg');
-    const result = await request(conn, '/uploads/images?retention_days=3', form, signal);
-    if (result.retention_days !== 3) throw Error();
+    const result = await send('/uploads/images?retention_days=3', form);
+    if (result?.retention_days !== 3) throw Error();
     return secureLink(result.url);
 }
 function pause(signal) {
@@ -225,7 +234,7 @@ async function output(blob) {
 }
 export class StudioError extends Error {}
 let busy = false;
-export async function generate(job, valid, signal) {
+export async function generate(job, valid, signal, progress = () => {}) {
     if (busy) throw new StudioError(tr('当前页面已有绘图任务，未重复提交。'));
     const { provider, model, options, prompt, publicUploadCount } = job;
     const conn = destination('image', job);
@@ -238,26 +247,40 @@ export async function generate(job, valid, signal) {
         id,
         link,
         uploaded = false;
+    const rejected = (payload,status) => new ProviderFailure(payload,status,conn.key,prompt);
+    const send = async (path,body,binary=false) => {
+        const result = await request(conn,path,body,signal,binary,rejected);
+        if (!binary && result?.error && !path.startsWith('/tasks/')) throw rejected(result);
+        return result;
+    };
+    const setPhase = (value, label=value, task) => {
+        phase = value;
+        if (task) id = taskLabel(task,conn.key,prompt);
+        progress(label);
+    };
+    const syncRequest = () => setPhase(tr('提交绘图'),tr('发送绘图请求 · 等待响应'));
     const check = () => {
         if (signal.aborted || !valid() || destination('image', job).key !== conn.key) throw Error(tr('聊天或连接已变化'));
     };
     busy = true;
     try {
+        progress(job.images?.length || job.cover || job.reference ? tr('处理参考图') : tr('准备绘图'));
         const data = await references(job, signal);
         check();
         const params = local ? localParams(job, data) : null;
+        progress(tr('核对绘图配置'));
         await credentials.verify(conn.slot, conn.key, local);
         check();
         if (provider === 'comfy') {
             const blob = await runComfy(job, data, params, {
-                send: (path, body, binary) => request(conn, path, body, signal, binary),
-                asBlob, check, wait: () => pause(signal), phase: value => { phase = value; },
+                send, rejected, asBlob, check, wait: () => pause(signal), phase: setPhase,
             });
-            phase = tr('读取成图');
+            setPhase(tr('读取成图'));
             return await output(blob);
         }
         if (provider === 'webui') {
             if (data.length > 1) {
+                progress(tr('核对 ControlNet 单元'));
                 const probe = deadline(signal, 15000);
                 try {
                     await checkUnits(job, data.length - 1, path => request(conn, path, undefined, probe.signal));
@@ -267,24 +290,20 @@ export async function generate(job, valid, signal) {
                 check();
             }
             const body = webuiPayload(job, data, params);
-            phase = tr('提交绘图');
-            const response = await request(conn, data.length ? '/sdapi/v1/img2img' : '/sdapi/v1/txt2img', body, signal);
-            phase = tr('读取成图');
-            if (response?.error || typeof response?.images?.[0] !== 'string') throw Error();
+            syncRequest();
+            const response = await send(data.length ? '/sdapi/v1/img2img' : '/sdapi/v1/txt2img', body);
+            if (typeof response?.images?.[0] !== 'string') throw rejected(response);
+            setPhase(tr('读取成图'));
             const src = response.images[0];
             return await output(asBlob(src.startsWith('data:') ? src : 'data:image/png;base64,' + src));
         }
         if (provider === 'openrouter') {
             const body = routerPayload(model, prompt, options, data);
-            phase = tr('提交绘图');
-            const response = await request(conn, '/images', body, signal);
-            if (response?.error) {
-                const code = Number(response.error.code);
-                throw Object.assign(Error(), { code: Number.isInteger(code) && code >= 400 && code < 600 ? code : 0 });
-            }
-            phase = tr('读取成图');
+            syncRequest();
+            const response = await send('/images', body);
+            setPhase(tr('读取成图'));
             const b64 = response?.data?.[0]?.b64_json;
-            if (typeof b64 !== 'string' || !b64) throw Error();
+            if (typeof b64 !== 'string' || !b64) throw rejected(response);
             return await output(asBlob('data:image/png;base64,' + b64));
         }
         const payload = { model, prompt, n: 1 };
@@ -297,36 +316,42 @@ export async function generate(job, valid, signal) {
             )
                 throw Error(tr('参考图数量不符或尚未确认上传。'));
             if (publish && data.length) {
-                phase = tr('上传参考图');
                 uploaded = true;
                 payload.image_urls = [];
-                for (const image of data) {
+                for (const [i,image] of data.entries()) {
                     check();
-                    payload.image_urls.push(await upload(conn, image, signal));
+                    setPhase(tr('上传参考图'),tr('上传参考图 {0}/{1}',i+1,data.length));
+                    payload.image_urls.push(await upload(send, image));
                 }
             } else if (data.length) payload.image_urls = data;
             check();
-            phase = tr('提交绘图');
-            const created = await request(conn, '/images/generations', payload, signal);
+            setPhase(tr('提交绘图'));
+            const created = await send('/images/generations',payload);
             const taskId = created?.data?.[0]?.task_id;
-            if (typeof taskId !== 'string' || !/^[-\w]{1,160}$/.test(taskId)) throw Error();
-            id = taskId;
-            phase = tr('查询进度');
+            if (typeof taskId !== 'string' || !/^[-\w]{1,160}$/.test(taskId) || created.data[0].error) throw rejected(created);
+            setPhase(tr('查询进度'), tr('已提交 · 等待生成'), taskId);
             for (;;) {
                 await pause(signal);
-                const task = (await request(conn, '/tasks/' + id, undefined, signal)).data;
-                if (['pending', 'processing'].includes(task?.status)) continue;
+                const response = await send('/tasks/' + taskId + '?language=' + (english ? 'en' : 'zh'));
+                const task = response?.data;
                 if (['failed', 'cancelled', 'canceled'].includes(task?.status)) {
-                    phase = tr('服务商生成');
-                    throw Error();
+                    phase = task.status === 'failed' ? tr('服务商生成') : tr('任务已取消');
+                    throw rejected(response);
                 }
-                if (task?.status !== 'completed') throw Error();
-                phase = tr('下载成图');
+                if (response?.error || task?.error) throw rejected(response);
+                if (['pending','processing'].includes(task?.status)) {
+                    progress(task.status === 'pending' ? tr('已提交 · 排队中') : tr('已提交 · 生成中'));
+                    continue;
+                }
+                if (task?.status !== 'completed') throw rejected(response);
+                setPhase(tr('下载成图'));
                 link = secureLink(task.result.images[0].url[0]);
                 // No authentication, cookies, chat info or referrer on a signed CDN URL.
                 const res = await fetch(link, { credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', signal });
-                if (!res.ok) throw Error();
-                return await output(await res.blob());
+                if (!res.ok) throw rejected(null,res.status);
+                const blob = await res.blob();
+                setPhase(tr('读取成图'));
+                return await output(blob);
             }
         }
         if (provider === 'localai') payload.response_format = 'b64_json';
@@ -340,26 +365,29 @@ export async function generate(job, valid, signal) {
             data.forEach((s, i) => body.append(data.length === 1 ? 'image' : 'image[]', asBlob(s), `ref${i + 1}.jpg`));
         }
         check();
-        phase = tr('提交绘图');
-        const response = await request(conn, data.length ? '/images/edits' : '/images/generations', body, signal);
-        phase = tr('读取成图');
+        syncRequest();
+        const response = await send(data.length ? '/images/edits' : '/images/generations',body);
         const b64 = response?.data?.[0]?.b64_json;
-        if (response?.error || typeof b64 !== 'string' || !b64) throw Error();
+        if (typeof b64 !== 'string' || !b64) throw rejected(response);
+        setPhase(tr('读取成图'));
         return await output(asBlob('data:image/png;base64,' + b64));
     } catch (e) {
         if (e instanceof LocalError) throw new StudioError(e.message);
-        if (local && phase !== tr('准备参考图'))
-            throw new StudioError(tr('本地接口 · {0}失败：{1}。未自动重试，请先检查服务端记录。', phase, failure(e)));
         if (phase === tr('准备参考图') && e.message === tr('无法确认服务器密钥，未提交。请检查连接并刷新页面。')) throw new StudioError(e.message);
         if (phase === tr('准备参考图'))
             throw new StudioError(
                 tr('未提交生图。') + (/^(参考图|聊天或连接|请核对|请通过)/.test(e.message) ? e.message : tr('请检查参考图、尺寸与网络。')),
             );
-        const reason = provider === 'openrouter' && phase === tr('读取成图')
-            ? tr('未收到有效的内嵌图片，请检查 OpenRouter 活动记录') : failure(e);
-        const error = new StudioError(
-            tr('{0}失败{1}。{2}{3}未自动重试，请先查服务商记录。', phase, phase === tr('服务商生成') ? '' : tr('：') + reason, id ? tr('任务 ') + id + tr('。') : '', uploaded ? tr('参考图可能已上传并保留 3 天。') : ''),
-        );
+        const remote = e instanceof ProviderFailure;
+        const reason = provider === 'openrouter' && phase === tr('读取成图') && !e.hasReason
+            ? tr('未收到有效的内嵌图片，请检查 OpenRouter 活动记录')
+            : remote && !e.code ? (e.hasReason ? tr('请查看接口返回的原因') : tr('接口未提供可显示的错误原因')) : failure(e);
+        const message = phase === tr('任务已取消') ? tr('任务已取消，未自动重试。') : local
+            ? tr('本地接口 · {0}失败：{1}。未自动重试，请先检查服务端记录。', phase, reason)
+            : tr('{0}失败{1}。{2}{3}未自动重试，请先查服务商记录。', phase, tr('：') + reason, '', uploaded ? tr('参考图可能已上传并保留 3 天。') : '');
+        const error = new StudioError(message);
+        error.details = remote ? e.details : '';
+        error.taskId = id;
         if (link) error.link = link;
         throw error;
     } finally {

@@ -56,9 +56,9 @@ globalThis.fetch = async (url, opts) => {
     return respond(path, body);
 };
 const route = (provider) => ({ provider, baseUrl: localDefaults[provider], model });
-const run = (provider, images = [], overrides = {}, valid = () => true) => {
+const run = (provider, images = [], overrides = {}, valid = () => true, progress) => {
     const options = Object.fromEntries(Object.entries(outputFields(route(provider))).map(([k, [, v]]) => [k, v]));
-    return generate({ ...route(provider), prompt, images, options, ...overrides }, valid, new AbortController().signal);
+    return generate({ ...route(provider), prompt, images, options, ...overrides }, valid, new AbortController().signal, progress);
 };
 for (const url of [
     'http://127.0.0.1:8188',
@@ -148,7 +148,9 @@ function comfy(path, body) {
     return new Response(png);
 }
 respond = comfy;
-assert.equal((await run('comfy')).format, 'png');
+const timeline = [];
+assert.equal((await run('comfy',[],{},undefined,stage=>timeline.push(stage))).format, 'png');
+assert.deepEqual(timeline,['Preparing image request','Checking image settings','Generation request','Submitted · Waiting for generation','Image download','Image processing']);
 assert.equal(graph[2].inputs.text, prompt);
 assert.equal(graph[1].inputs.ckpt_name, model);
 assert.equal(graph[4].inputs.batch_size, 1);
@@ -207,6 +209,12 @@ for (const entry of [{ status: { status_str: 'error' } }, { outputs: { 7: { imag
         ['/prompt', '/history/one'],
     );
 }
+respond = (path,body) => path.startsWith('/history/') ? Response.json({one:{status:{messages:[['execution_error', {exception_type:'RuntimeError',exception_message:'Insufficient VRAM',current_inputs:['hidden']}]]}}}) : comfy(path,body);
+await assert.rejects(run('comfy'),e=>e.taskId==='one' && /Insufficient VRAM/.test(e.details) && !e.details.includes('hidden'));
+respond = () => Response.json({detail:[{msg:'invalid size',input:'hidden'}]},{status:422});
+const syncStages=[];
+await assert.rejects(run('webui',[],{},undefined,s=>syncStages.push(s)), e=>/invalid size/.test(e.details) && !e.details.includes('hidden'));
+assert(!syncStages.some(s=>s.includes('Submitted')) && syncStages.at(-1).includes('Waiting for response'));
 const refs = Array.from({ length: 10 }, (_, i) => 'data:image/jpeg;base64,' + Buffer.from([255, 216, i, 217]).toString('base64'));
 const pair = JSON.parse(readFileSync(new URL('../docs/workflows/dual-ipadapter.json', import.meta.url)));
 const trio = structuredClone(pair);
